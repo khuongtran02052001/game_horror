@@ -1,0 +1,29 @@
+{
+  "name": "minh-hon",
+  "version": "0.7.2",
+  "description": "Vietnamese 3D narrative horror adventure",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/pack-runtime-models.mjs && tsc --noEmit && vite build && node scripts/build-preview.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "preview": "vite preview",
+    "pretest": "node scripts/pack-runtime-models.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.2.8",
+    "@fontsource/faustina": "^5.3.1",
+    "@fontsource/noto-serif": "^5.2.8",
+    "@fontsource/red-hat-mono": "^5.3.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2"
+  },
+  "private": true
+}

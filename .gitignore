@@ -1,0 +1,15 @@
+node_modules/
+dist/
+release/
+out/
+.openai/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+/scare-preview.js
+
+/public/assets-packed/

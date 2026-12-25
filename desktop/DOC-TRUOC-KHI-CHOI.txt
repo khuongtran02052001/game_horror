@@ -1,0 +1,19 @@
+MINH HON - LE CUOI KHONG NGUOI | v0.7.2 Windows Desktop
+1. Close older Minh Hon versions. Extract the ENTIRE ZIP to a new folder.
+2. Open MinhHon/MinhHon.exe. No installation, Node.js, internet, or patch required.
+3. In Settings (Esc), use Auto + 60 FPS first. Press F2 while playing for real FPS,
+   frame time, GPU renderer, resolution, draw calls and texture statistics.
+4. Compatible mode uses original textures in self-contained GLBs. Auto changes render resolution and helps reduce GPU load. Existing saves retain preferences.
+5. WASD move, mouse look, E inspect, F flashlight, J journal, Esc pause.
+6. Open XEM-JUMPSCARE.bat in MinhHon (or select the spoiler preview in the main menu).
+   Close the game first if using the BAT. No save data is written in preview.
+7. Previous saved data uses the same app identity and v2 storage key. New game is
+   explicitly confirmed; extracting into a new folder does not erase prior progress.
+8. Game includes six chapters, 24 clues, six deduction steps, six mechanisms,
+   ten film sequences including endings, three endings and seven scare events.
+9. This unsigned preview has automated tests and package integrity checks, but
+   has not been launched on a Windows GPU by the developer. FPS depends on hardware.
+Original third-party asset licenses are in resources/app/game/ASSET-LICENSES.md and licenses/.
+Read KIEM-TRA-V07.md for technical checks and story spoilers.
+
+If 3D fails, the game displays a technical error and blocks Start. See KIEM-TRA-V072.md.
