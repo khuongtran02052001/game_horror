@@ -13,13 +13,26 @@ export function renderRatio(w:number,h:number,dpr:number,tier:Tier,scale=1){
 }
 export class FrameGovernor{
  tier:Tier=1;scale=1;auto=true;private slow=0;private stable=0;private samples=0;private sum=0;
- setQuality(q:number){this.auto=q===0;this.tier=selectedTier(q);this.scale=1;this.slow=this.stable=this.samples=this.sum=0;}
- sample(ms:number,cap:FpsCap){if(!this.auto||ms>250||ms<=0)return false;
-  this.samples++;this.sum+=ms;if(this.samples<Math.max(12,Math.round(cap*.75)))return false;
-  const avg=this.sum/this.samples;this.sum=this.samples=0;const target=1000/cap;
-  if(avg>target*1.22){this.slow++;this.stable=0;}else if(avg<target*1.09){this.stable++;this.slow=0;}else this.slow=this.stable=0;
-  if(this.slow>=2){this.slow=0;if(this.scale>.71){this.scale=Math.max(.62,this.scale-.12);return true;}if(this.tier>0){this.tier=(this.tier-1) as Tier;this.scale=.88;return true;}}
-  if(this.stable>=10){this.stable=0;if(this.scale<.99){this.scale=Math.min(1,this.scale+.06);return true;}if(this.tier<1){this.tier=1;this.scale=.85;return true;}}
+ setQuality(q:number,device:'standard'|'integrated'|'software'='standard'){
+  this.auto=q===0;this.tier=this.auto&&device==='software'?0:selectedTier(q);
+  this.scale=this.auto&&device==='software'?.70:this.auto&&device==='integrated'?.86:1;
+  this.slow=this.stable=this.samples=this.sum=0;
+ }
+ sample(ms:number,cap:FpsCap){
+  if(!this.auto||!Number.isFinite(ms)||ms<=0)return false;
+  // Time-bounded windows respond to 8–30 FPS too. The old 45-frame window
+  // ignored *every* interval over 250 ms and could take seconds to react.
+  this.samples++;this.sum+=Math.min(ms,500);
+  if(this.samples<4||this.sum<650)return false;
+  const avg=this.sum/this.samples;this.samples=this.sum=0;const target=1000/cap;
+  if(avg>target*1.22){this.slow++;this.stable=0;}else if(avg<target*1.06){this.stable++;this.slow=0;}else this.slow=this.stable=0;
+  if(this.slow>=2){this.slow=0;
+   // Drop effective lights/shadow cost before reaching blurry resolutions.
+   if(this.tier>0&&this.scale<=.82){this.tier=(this.tier-1) as Tier;this.scale=.88;return true;}
+   if(this.scale>.625){this.scale=Math.max(.62,this.scale-(avg>target*1.8?.16:.08));return true;}
+  }
+  // Hysteresis: return image detail slowly; never promote above Medium in Auto.
+  if(this.stable>=18){this.stable=0;if(this.scale<.99){this.scale=Math.min(1,this.scale+.04);return true;}if(this.tier<1){this.tier=1;this.scale=.83;return true;}}
   return false;
  }
 }
@@ -52,4 +65,13 @@ export function batchStaticMeshes(root:T.Object3D):BatchStats{
 export function throttleReflection(reflector:T.Mesh,minMs=75){
  const original=reflector.onBeforeRender;let last=-Infinity;
  reflector.onBeforeRender=function(...args){const now=performance.now();if(now-last<minMs)return;last=now;original.apply(this,args);};
+}
+
+/** Rolling intervals between completed game submissions, independent of HUD refresh.
+ * Keep genuine frame spikes; skip invalid timing and do not include time in menus. */
+export class FrameWindow{
+ private times=new Float32Array(90);private count=0;private cursor=0;
+ clear(){this.count=this.cursor=0;}
+ add(ms:number){if(!Number.isFinite(ms)||ms<=0)return;this.times[this.cursor]=ms;this.cursor=(this.cursor+1)%this.times.length;this.count=Math.min(this.count+1,this.times.length);}
+ p95(){if(!this.count)return 0;const sorted=this.times.slice(0,this.count).sort();return sorted[Math.ceil(sorted.length*.95)-1];}
 }

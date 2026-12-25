@@ -1,0 +1,32 @@
+/* The desk and catalog labels are modern investigation UI. The leaf itself
+   is pigment on paper: do not inherit the light HUD body colour. */
+.document-panel .evidence-bench{background:#17130f;border:1px solid #574632;box-shadow:inset 0 0 45px #09070570}
+.catalogue-strip,.field-record{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px 18px;padding:10px 17px;color:#bea888;font:500 11px/1.5 var(--mono);letter-spacing:.04em}
+.catalogue-strip{border-bottom:1px solid #66513a70;letter-spacing:.14em}
+.field-record{border-top:1px solid #66513a70}
+.document-panel .evidence-stage{isolation:isolate;min-height:0;overflow:visible;border:0;background:radial-gradient(ellipse at 50% 32%,#30251b,#15110e 80%);padding:clamp(14px,3.2vw,34px);perspective:900px}
+.evidence-stage #evidencePaper{--tilt:0deg;display:block;width:min(100%,550px);min-width:0;margin:0;padding:clamp(18px,3.3vw,38px);border:1px solid #826644;border-radius:1px 4px 9px 2px;color:var(--lettering);
+ background:linear-gradient(104deg,#64311f1c,transparent 13% 83%,#66371b18),linear-gradient(178deg,transparent 48%,#70442617 50%,#fff1bf13 51%,transparent 54%),var(--leaf);
+ box-shadow:inset 0 0 16px #6837161f,0 10px 17px #09060397,2px 3px 0 #78603c;
+ transform:rotate(var(--tilt));animation:lift-evidence 460ms cubic-bezier(.16,.78,.23,1) backwards;transition:transform 280ms ease-out}
+@keyframes lift-evidence{from{opacity:.2;translate:0 12px;rotate:x 15deg}to{opacity:1;translate:0 0;rotate:x 0deg}}
+.evidence-stage #evidencePaper:after{opacity:.07;z-index:0}
+.evidence-stage #evidencePaper header{position:relative;z-index:1;text-align:center;margin-bottom:18px;display:grid;gap:6px}
+.evidence-stage #evidencePaper header span{font:600 11px/1.55 "Be Vietnam Pro",sans-serif;letter-spacing:.15em;text-transform:uppercase;color:inherit}
+.evidence-stage #evidencePaper header strong{font:600 clamp(20px,2.4vw,28px)/1.35 var(--serif);color:inherit;overflow-wrap:anywhere}
+.print-rule{display:block;width:64%;height:5px;border-block:1px solid currentColor;opacity:.42;margin:3px auto 0}
+.panel .document p{color:#372a20}
+.panel #evidencePaper .evidence-copy{color:var(--lettering);font:500 clamp(18px,1.8vw,21px)/1.65 var(--serif);text-align:left;letter-spacing:0;overflow-wrap:anywhere;margin:0;max-width:54ch;text-shadow:none}
+.panel #evidencePaper.large-print .evidence-copy{font-size:clamp(23px,2.5vw,28px)}
+.evidence-stage #evidencePaper .evidence-date{display:block;font:500 14px/1.4 var(--serif);text-align:right;color:inherit;margin-top:17px}
+.evidence-stage #evidencePaper[data-doc-kind="ledger"]{border-left:5px solid #8b6440;background:linear-gradient(90deg,#ad72552e 0 20px,#8a483c60 20px 21px,transparent 21px),repeating-linear-gradient(transparent 0 32px,#79633828 32px 33px),linear-gradient(102deg,#98774c30,transparent 32%),var(--leaf)}
+.evidence-stage #evidencePaper[data-doc-kind="ticket"]{border-right:5px dotted #665640;border-radius:3px}
+.evidence-stage #evidencePaper[data-doc-kind="official"]{outline:1px solid #7c6448;outline-offset:-7px}
+.evidence-stage #evidencePaper[data-doc-kind="invitation"]{outline:3px double #dbb078;outline-offset:-8px;border-color:#612e23;box-shadow:inset 0 0 30px #2a080a66,0 12px 16px #0007}
+.evidence-stage #evidencePaper[data-doc-kind="photo"]{border:7px solid #b5a080;box-shadow:inset 0 0 23px #69523a44,0 8px 14px #0009}
+.panel .field-note{border-left:2px solid #876b47;margin-top:14px;padding:2px 14px}
+.panel .field-note small{font:500 11px/1.6 var(--mono);color:#ddbb88}
+.panel .field-note p{font:500 16px/1.6 var(--serif);color:#d5c5a8;margin:2px 0}
+.document-panel .inspection-tools{flex-wrap:wrap}
+.evidence-prop[hidden]{display:none!important}
+@media(max-width:600px){.panel.document-panel{width:100%;padding:20px 14px}.panel.document-panel h2{padding-right:23px}.document-panel .evidence-stage{padding:14px 8px}.catalogue-strip,.field-record{padding:7px 10px;font-size:10px}.field-record{column-gap:8px}}

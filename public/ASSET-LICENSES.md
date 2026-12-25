@@ -27,3 +27,8 @@ Faustina and Red Hat Mono: Fontsource distributions, SIL Open Font License; lice
 
 ## v0.6 historical cast and props
 Mai living, Lan young/elder and Phúc are four separately authored, anatomically referenced clothed models with a 16-joint Blender armature and vertex weights. Derived exposed head/hands use original MakeHuman core CC0 geometry and existing CC0 targets (see art/source/makehuman/LICENSE.md); clothes, hair, skin shading, skeletal weights and runtime pose code authored for the game. Boat, tablets, pen and key are original Blender geometry based on the user-provided concept art, with local CC0 Poly Haven maps and original materials where used. No actual GLB was exported from Stitch. References only.
+
+## Original environmental Foley
+The seven local PCM files in `public/audio/` are original procedural sound designs for Minh Hôn. Rain on the roof, damp wood, ceramic, paper and footfalls were synthesized with `scripts/make-house-foley.py`; there are no third-party recordings, music samples or extracted trailer sounds.
+
+**Threshold memory (v0.7.5).** `encounters/mai-door.webm` and its animated WebP decoder fallback are original renders of this project’s Mai bride mesh, with a newly authored head turn, shutter animation, model lighting and colour grade. The source MakeHuman portions retain the credits above. No external film, music or recording is embedded. Rebuild with `scripts/render-encounter-fragment.py` and `scripts/encode-encounter-fragment.sh`.

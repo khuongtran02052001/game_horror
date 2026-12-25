@@ -19,6 +19,15 @@ const old=Module._load;Module._load=function(n,...args){return n==='electron'?mo
  const res=await handler({url:'minhhon://game/',method:'GET'});assert.equal(res.status,200);assert.match(res.headers.get('content-security-policy'),/connect-src 'self' blob:/);assert.match(await res.text(),/Minh Hôn/);
  const preview=await handler({url:'minhhon://game/scare-preview.html',method:'GET'});assert.equal(preview.status,200);assert.match(await preview.text(),/Bảy khoảnh khắc/);
  const model=await handler({url:'minhhon://game/assets/test.glb',method:'GET'});assert.equal(model.headers.get('content-type'),'model/gltf-binary');assert.equal(await model.text(),'glTF');
+ const clip=fs.readFileSync(path.join(__dirname,'../public/films/prologue.webm'));fs.writeFileSync(path.join(dir,'game/assets/movie.webm'),clip);
+ const media=(method,range)=>handler({url:'minhhon://game/assets/movie.webm',method,headers:new Headers(range?{Range:range}:{})});
+ const head=await media('HEAD');assert.equal(head.headers.get('content-type'),'video/webm');assert.equal(head.headers.get('accept-ranges'),'bytes');assert.equal(Number(head.headers.get('content-length')),clip.length);assert.equal((await head.arrayBuffer()).byteLength,0);
+ for(const [range,a,b] of [['bytes=0-63',0,63],['bytes=-7',clip.length-7,clip.length-1],['bytes='+(clip.length-4)+'-',clip.length-4,clip.length-1],['bytes='+(clip.length-4)+'-'+(clip.length+99),clip.length-4,clip.length-1]]){
+  const r=await media('GET',range);assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes '+a+'-'+b+'/'+clip.length);assert.equal(Number(r.headers.get('content-length')),b-a+1);assert.ok(Buffer.from(await r.arrayBuffer()).equals(clip.subarray(a,b+1)));
+ }
+ for(const range of ['bytes=-0','bytes=4-2','bytes='+clip.length+'-','bytes=0-2,4-6']){const r=await media('GET',range);assert.equal(r.status,416);assert.equal(r.headers.get('content-range'),'bytes */'+clip.length);}
+ const wav=Buffer.from('RIFF');fs.writeFileSync(path.join(dir,'game/assets/room.wav'),wav);
+ const wr=await handler({url:'minhhon://game/assets/room.wav',method:'GET'});assert.equal(wr.headers.get('content-type'),'audio/wav');assert.ok(Buffer.from(await wr.arrayBuffer()).equals(wav));
  const actual=await handler({url:'minhhon://game/assets-packed/wooden_bookshelf_worn.glb',method:'GET'});assert.equal(actual.status,200);assert.equal(actual.headers.get('content-type'),'model/gltf-binary');assert.ok(Buffer.from(await actual.arrayBuffer()).equals(fs.readFileSync(path.join(dir,'game/assets-packed/wooden_bookshelf_worn.glb'))));
  const bin=await handler({url:'minhhon://game/assets/wooden_bookshelf_worn.bin',method:'GET'});assert.equal(bin.status,200);assert.equal(bin.headers.get('content-type'),'application/octet-stream');assert.ok(Buffer.from(await bin.arrayBuffer()).equals(fs.readFileSync(shelfBin)));
  assert.equal((await handler({url:'minhhon://game/%2E%2E%2Fsecret.txt',method:'GET'})).status,403);

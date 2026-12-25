@@ -1,6 +1,6 @@
 """Build a fresh Windows portable ZIP from the official Electron runtime ZIP.
 No access to previous game releases, credentials or saved games is needed.
-Usage: python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.4-Windows-x64.zip
+Usage: python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.5-Windows-x64.zip
 Run npm ci and npm run build first. Uses only Python standard library.
 """
 import hashlib, json, re, shutil, struct, sys, zipfile
@@ -46,7 +46,7 @@ with zipfile.ZipFile(runtime) as original, zipfile.ZipFile(output, "w", compress
     for name in ("XEM-JUMPSCARE.bat", "XEM-LOI-3D.bat"):
         target.writestr(prefix + name, (desktop / name).read_text(encoding="utf-8").replace("\n", "\r\n"))
     target.write(desktop / "DOC-TRUOC-KHI-CHOI.txt", prefix + "DOC-TRUOC-KHI-CHOI.txt")
-    for name in ("COT-TRUYEN.md", "V072-ASSET-REPAIR.md", "HUONG-MY-THUAT-HEM.md", "V074-PERFORMANCE-ENCOUNTERS.md"):
+    for name in ("COT-TRUYEN.md", "V072-ASSET-REPAIR.md", "HUONG-MY-THUAT-HEM.md", "V074-PERFORMANCE-ENCOUNTERS.md", "V075-PLAYTEST-FIXES.md", "V075-ENCOUNTERS.md", "V075-FRAME-BUDGET.md", "V075-FILMS.md", "PLAYTEST.md"):
         target.write(ROOT / "docs" / name, prefix + name)
 with zipfile.ZipFile(output) as z, zipfile.ZipFile(runtime) as original:
     if z.testzip() is not None:
@@ -65,13 +65,29 @@ with zipfile.ZipFile(output) as z, zipfile.ZipFile(runtime) as original:
     manifest = json.loads(z.read(game + "assets-packed/manifest.json"))
     assert len(manifest) == 55
     for asset in manifest:
-        for key in ("model", "color", "normal", "roughness"):
+        for key in ("model", "compactModel", "color", "normal", "roughness"):
             if asset.get(key):
                 assert game + asset[key] in names, asset[key]
+        if asset.get("distant"):
+            assert game + asset["distant"]["path"] in names
         if asset.get("model"):
             assert asset["model"].endswith(".glb")
     assert sum("model" in a for a in manifest) == 41
+    films = ["prologue", *[f"chapter-{i}" for i in range(6)],
+             "ending-liberate", "ending-leave", "ending-accept"]
+    for name in [*(f"films/{i}.webm" for i in films), "films/chapter-2-gentle.webm", "encounters/mai-door.webm"]:
+        info = z.getinfo(game + name)
+        assert info.file_size > 1024, name
+        with z.open(info) as data:
+            assert data.read(4) == b"\x1a\x45\xdf\xa3", name  # EBML/WebM
+    assert game + "encounters/mai-door.webp" in names
+    for name in ("courtyard", "timber-room", "step", "paper", "chair", "ceramic", "shutter"):
+        info = z.getinfo(game + f"audio/{name}.wav")
+        with z.open(info) as data:
+            header = data.read(12)
+            assert header[:4] == b"RIFF" and header[8:] == b"WAVE", name
+    assert not any(n.endswith(".part.webm") for n in names), "Incomplete film included in ZIP"
     assert json.loads(z.read(prefix + "resources/app/package.json"))["version"] == pkg["version"]
     print(json.dumps({"version": pkg["version"], "electron": ELECTRON, "runtimeSha256": digest,
                       "files": len(names), "zipBytes": output.stat().st_size,
-                      "verification": "ZIP CRC, PE x64, linked assets and packed model paths verified; not a Windows runtime test"}, indent=2))
+                      "verification": "ZIP CRC, PE x64, packed models, film and audio headers verified; not a Windows runtime test"}, indent=2))

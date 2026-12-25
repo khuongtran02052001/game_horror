@@ -1,6 +1,6 @@
 {
   "name": "minh-hon",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Vietnamese 3D narrative horror adventure",
   "scripts": {
     "dev": "vite",
@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@types/three": "^0.180.0",
+    "meshoptimizer": "0.22.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   },

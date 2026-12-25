@@ -1,0 +1,4 @@
+/* A fleeting first-person memory played over the world, never above a modal. */
+.memory-fragment { position:absolute; inset:0; z-index:4; pointer-events:none; width:100%; height:100%; object-fit:cover; object-position:50% 45%; background:#0b0909; }
+.memory-fragment[hidden], .modal-open .memory-fragment, .title-screen .memory-fragment { display:none; }
+@media(prefers-reduced-motion:reduce){.memory-fragment{display:none}}

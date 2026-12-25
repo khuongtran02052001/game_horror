@@ -1,8 +1,12 @@
-# Minh Hôn — Lễ cưới không người (v0.7.4)
+# Minh Hôn — Lễ cưới không người (v0.7.5)
 
 Game kinh dị điều tra góc nhìn thứ nhất, tiếng Việt, ưu tiên Windows desktop. **Bản dev/playtest**, chưa phải bản thương mại hoàn thiện.
 
 Đọc **[HANDOVER.md](HANDOVER.md)** trước khi chỉnh sửa. Tài liệu chứa trạng thái thật, cốt truyện, hướng mỹ thuật, lỗi từng gặp, cách build, tiêu chí QA và lộ trình.
+
+## Bản dev v0.7.5
+
+Sửa lỗi âm thanh, cú hù trong lúc chơi, video chuyển động có tiếng, giao diện đọc vật chứng và hiệu năng trên iGPU dựa vào phản hồi playtest thực. [Chi tiết và cách kiểm thử](docs/V075-PLAYTEST-FIXES.md).
 
 ## Bản dev v0.7.4
 
@@ -31,7 +35,7 @@ npm run preview
 ## Build portable Windows x64
 Sau `npm run build`, tải [Electron v45.8.2 Windows x64](https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip) và giữ file nguyên bản. Python 3.11+ (không cần thư viện pip cho script này):
 ```bash
-python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.4-Windows-x64.zip
+python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.5-Windows-x64.zip
 ```
 Script kiểm SHA256, đóng ZIP, kiểm CRC/PE x64 và đường dẫn tài nguyên. Giải nén toàn bộ ZIP rồi chạy `MinhHon.exe` trong thư mục MinhHon. Tên ứng dụng/save key giữ nguyên; không chứa thông tin đăng nhập, save cá nhân hoặc token. Đây không phải EXE đã ký phát hành.
 

@@ -2,7 +2,7 @@ import * as T from 'three';
 import {loadPackedModel} from './packed-loader.ts';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
-type Asset={id:string;model?:string;color?:string;normal?:string;roughness?:string;source:string;license:string};
+type Asset={id:string;model?:string;compactModel?:string;color?:string;normal?:string;roughness?:string;source:string;license:string};
 export class AssetBank {
  private models=new Map<string,T.Group>();private surfaces=new Map<string,{color:T.Texture;normal:T.Texture;roughness:T.Texture}>();
  private loaded:Promise<void>|null=null;
@@ -23,9 +23,10 @@ export class AssetBank {
   fallbackLoader.register(parser=>{parser.textureLoader=new T.TextureLoader(manager);return {name:'Desktop image element fallback'};});let done=0,next=0;onProgress?.(done,files.length);
   const task=async (a:Asset)=>{
    if(a.model){
-    let file=await loadPackedModel(loader,a.model);
+    let path=!this.fullTexture&&a.compactModel?a.compactModel:a.model;
+    let file=await loadPackedModel(loader,path).catch(e=>{if(path===a.model)throw e;path=a.model!;return loadPackedModel(loader,path);});
     const missing=(loaded:typeof file)=>{const errors:string[]=[];loaded.scene.traverse(obj=>{if(obj instanceof T.Mesh)for(const mat of Array.isArray(obj.material)?obj.material:[obj.material]){const ref=loaded.parser.associations.get(mat)?.materials;const def=ref===undefined?null:loaded.parser.json.materials?.[ref];if(def?.pbrMetallicRoughness?.baseColorTexture&&mat instanceof T.MeshStandardMaterial&&!mat.map)errors.push(mat.name);}});return errors;};
-    const firstMissing=missing(file);if(firstMissing.length){console.warn('Retry model texture with image-element decoding:',a.id,firstMissing);try{file=await loadPackedModel(fallbackLoader,a.model);}catch(e){console.warn('Texture retry failed',a.id,e);}}
+    const firstMissing=missing(file);if(firstMissing.length){console.warn('Retry model texture with image-element decoding:',a.id,firstMissing);try{file=await loadPackedModel(fallbackLoader,path);}catch(e){console.warn('Texture retry failed',a.id,e);}}
     const finalMissing=missing(file);if(finalMissing.length)console.warn('MH3D missing optional base map:',a.id,finalMissing.join(', '));
     let skinned=false;file.scene.traverse(obj=>{if(obj instanceof T.SkinnedMesh)skinned=true;if(obj instanceof T.Mesh){obj.castShadow=true;obj.receiveShadow=true;}});
     const box=new T.Box3().setFromObject(file.scene);this.bounds.set(a.id,{size:box.getSize(new T.Vector3()),mid:box.getCenter(new T.Vector3()),minY:box.min.y,skinned});this.models.set(a.id,file.scene);

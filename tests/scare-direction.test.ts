@@ -38,29 +38,36 @@ test('Room 2 makes a single short lunge; archive stays stamped after recovery; c
  assert.ok(scareFrame(5,2.06).chair>.99);assert.equal(scareFrame(5,2.06).secondChair,0);
  assert.ok(scareFrame(5,2.7).secondChair>.99);assert.equal(scareFrame(5,5.8).secondChair,0);
 });
-const roll=(director:EncounterDirector,room:number,x:number,z:number,yaw:number,n=20)=>{
- let fired:number|null=null;for(let i=0;i<n;i++){const v=director.advance(room,x,z,yaw,.25);if(v!==null)fired=v;}return fired;
+const tick=(d:EncounterDirector,r:number,x:number,z:number,yaw:number,n:number,pitch=0,sight=()=>true)=>{
+ for(let i=0;i<n;i++){const offer=d.advance(r,x,z,yaw,.25,pitch,sight);if(offer)return offer;}return null;
 };
-test('Director uses a genuine physical step or turn and a plausible view, not a fixed modal-close delay',()=>{
- const director=new EncounterDirector(()=>.60),r=0,x=-1.96,z=6;
- director.arm(r,x,z,0);assert.ok(director.armed);
- assert.equal(roll(director,r,x,z,0),null,'standing still alone is not a trigger');
- assert.equal(roll(director,1,x,z-1,0),null,'wrong room');
- assert.equal(roll(director,r,x,z-1,Math.PI),null,'behind player');
- assert.equal(roll(director,r,x,3.85,0),null,'near plane/inside silhouette');
- assert.equal(roll(director,r,x,z-1,0),0);
- director.arm(r,x,z,0);assert.equal(director.armed,false,'spent once per run');
- director.restart();director.arm(r,x,z,Math.PI);assert.equal(roll(director,r,x,z,0),0,'turn in place');
+test('Fresh porch reliably offers the physical memory without clues from a still or obstructed view',()=>{
+ for(const chance of [0,.36,.99]){
+  const d=new EncounterDirector(()=>chance);d.explore(0,-2.21,7.22,-.41);
+  assert.equal(tick(d,0,-2.21,7.22,-.41,12),null);
+  assert.deepEqual(tick(d,0,-2.21,7.22,-.41,72,1.15,()=>false),{room:0,delivery:'fragment'});
+  assert.equal(d.present(0),true);d.arm(0,-2,7,0);assert.equal(d.armed,false);
+  d.restart();d.arm(0,-2,7,0);assert.ok(d.armed);
+ }
 });
-test('Deferral can skip the first discovery; disabling cancels pending encounter without triggering on re-enable',()=>{
- const d=new EncounterDirector(()=>.1);d.arm(2,-6,-1,Math.PI/2);assert.equal(d.armed,false);
- d.arm(2,-6,-1,Math.PI/2);assert.ok(d.armed);d.cancel();assert.equal(d.armed,false);
- assert.equal(roll(d,2,-6.5,-1,Math.PI/2),null);d.restart();d.arm(2,-6,-1,Math.PI/2);assert.equal(d.armed,false);
+test('One new clue is sufficient; wrong-room time is ignored and a pause before decode does not spend a beat',()=>{
+ const d=new EncounterDirector(()=>0);d.arm(2,-6,-1,Math.PI/2);
+ assert.ok(d.armed);assert.equal(tick(d,1,-6,-1,Math.PI/2,50),null);
+ assert.equal(tick(d,2,-6,-1,Math.PI/2,3),null);
+ assert.deepEqual(tick(d,2,-6.3,-1,Math.PI/2,5),{room:2,delivery:'world'});
+ d.decline(2);d.arm(2,-6,-1,Math.PI/2);assert.ok(d.armed);d.cancel();
+ assert.equal(tick(d,2,-6,-1,Math.PI/2,60),null);
 });
-
-test('Looking at floor/ceiling does not consume the glimpse; lifting eyes off the clue naturally can',()=>{
- const d=new EncounterDirector(()=>.6);d.arm(0,-1.96,6,0,-1.1);
- for(let i=0;i<24;i++)assert.equal(d.advance(0,-1.96,5.6,0,.1,-1.1),null);
- assert.equal(d.advance(0,-1.96,5.6,0,.1,1.1),null);
- assert.equal(d.advance(0,-1.96,5.6,0,.1,-.15),0);
+test('An otherwise eligible world reveal cannot be spent through scenery, behind the camera, or on the floor',()=>{
+ for(const [yaw,pitch,blocked] of [[Math.PI/2,0,true],[-Math.PI/2,0,false],[Math.PI/2,-1.1,false]] as const){
+  const d=new EncounterDirector(()=>.4);d.arm(2,-6,-1,yaw);
+  assert.deepEqual(tick(d,2,-6.3,-1,yaw,25,pitch,()=>!blocked),{room:2,delivery:'fragment'});
+ }
+});
+test('Assisted discovery shortens an existing free-exploration window without rerolling on each frame',()=>{
+ const d=new EncounterDirector(()=>.99);d.explore(1,0,0,0);
+ tick(d,1,0,0,0,8);
+ d.arm(1,0,0,0);
+ let offer=null;for(let i=0;i<32&&!offer;i++){d.explore(1,0,0,0);d.arm(1,0,0,0);offer=d.advance(1,0,0,0,.25);}
+ assert.equal(offer?.room,1);
 });

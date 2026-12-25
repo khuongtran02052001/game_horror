@@ -1,10 +1,11 @@
+import {prepareDistant,type DistantAsset} from './distant-detail.ts';
 import * as T from 'three';
 import {loadPackedModel} from './packed-loader.ts';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import {AssetLifetime} from './asset-lifetime.ts';
 
-type Asset={id:string;model?:string;color?:string;normal?:string;roughness?:string;source:string;license:string};
+type Asset={id:string;compactModel?:string;distant?:DistantAsset;model?:string;color?:string;normal?:string;roughness?:string;source:string;license:string};
 type Surface={color:T.Texture;normal:T.Texture;roughness:T.Texture};
 type Template={scene:T.Group;skinned:boolean;size:T.Vector3;mid:T.Vector3;minY:number};
 
@@ -22,6 +23,15 @@ export class AssetBank {
  private surfaces=new Map<string,Surface>();
  private assets=new AssetLifetime();
  private controller=new AbortController();
+ private farGeometry=new WeakMap<T.BufferGeometry,T.BufferGeometry>();private fullGeometry=new WeakMap<T.BufferGeometry,T.BufferGeometry>();
+ private placementLod=new WeakMap<T.Object3D,boolean>();
+ setDistant(o:T.Object3D,value:boolean){
+  if((this.placementLod.get(o)??false)===value)return;this.placementLod.set(o,value);
+  o.traverse(n=>{if(n instanceof T.Mesh){const geo=(value?this.farGeometry:this.fullGeometry).get(n.geometry);if(geo)n.geometry=geo;}});
+ }
+ private compact=false;textureMode='Texture gốc';
+ setTextureQuality(quality:number){if(!this.loaded)this.compact=quality<1.5;}
+
  private loaded:Promise<void>|null=null;
  load(onProgress?:(done:number,total:number)=>void){
   if(this.controller.signal.aborted)return Promise.reject(Error('Đã đóng bộ model.'));
@@ -33,16 +43,29 @@ export class AssetBank {
   const response=await fetch('/assets-packed/manifest.json',{cache:'no-store',signal});if(!response.ok)throw Error('Thiếu bộ model · HTTP '+response.status+'. Hãy giải nén đầy đủ bản sửa.');
   const excluded=new Set(['treasure_chest','plaster_brick_01','stitch_paper_old','stitch_linen_old','stitch_brass']);
   const files=(await response.json() as Asset[]).filter(a=>!excluded.has(a.id));
+  // Large wall, floor and roof maps are independent of embedded GLB images.
+  // Preserve the original authored surfaces on High and if optional data is absent.
+  let routes:Record<string,string>={};
+  if(this.compact){try{const r=await fetch('/assets-performance/manifest.json',{signal});if(r.ok)routes=(await r.json()).mapping??{};}catch{signal.throwIfAborted();}}
+  if(Object.keys(routes).length)this.textureMode='PBR tiết kiệm VRAM';
   const loader=new GLTFLoader(),tx=new T.TextureLoader();let done=0,next=0;
   signal.throwIfAborted();onProgress?.(done,files.length);
-  const texture=(path:string)=>tx.loadAsync('/'+path).then(t=>this.assets.own(t));
+  const texture=async(path:string)=>{
+   const compact=routes[path];if(compact){try{return this.assets.own(await tx.loadAsync('/'+compact));}catch{signal.throwIfAborted();}}
+   return this.assets.own(await tx.loadAsync('/'+path));
+  };
   const task=async(a:Asset)=>{
    try{
     if(a.model){
-     const file=await loadPackedModel(loader,a.model,location.href,fetch,signal);
+     const get=(path:string)=>loadPackedModel(loader,path,location.href,fetch,signal);
+     const file=this.compact&&a.compactModel?await get(a.compactModel).catch(()=>{signal.throwIfAborted();return get(a.model!);}):await get(a.model);
      // The decoder can finish after teardown even if its fetch was cancelled.
      this.assets.model(file.scene);signal.throwIfAborted();
      this.models.set(a.id,prepareTemplate(file.scene));
+     if(a.distant&&this.compact){try{
+      const res=await fetch('/'+a.distant.path,{signal});if(res.ok){const bytes=await res.arrayBuffer();signal.throwIfAborted();
+       prepareDistant(file,a.distant,bytes,(full,lod)=>{this.assets.own(lod);this.farGeometry.set(full,lod);this.fullGeometry.set(lod,full);});}
+     }catch{signal.throwIfAborted();/* Optional LOD falls back to full geometry. */}}
     }else if(a.color&&a.normal&&a.roughness){
      const [color,normal,roughness]=await Promise.all([texture(a.color),texture(a.normal),texture(a.roughness)]);
      signal.throwIfAborted();color.colorSpace=T.SRGBColorSpace;this.surfaces.set(a.id,{color,normal,roughness});

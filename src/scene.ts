@@ -1,5 +1,7 @@
+import {integratedRenderer,softwareRenderer} from './room-budget.ts';
 import {FrameGovernor,profiles,renderRatio,frameDue,batchStaticMeshes,throttleReflection,type FpsCap,type BatchStats} from './render-budget.ts';
-import {scareFrame,EncounterDirector} from './scare-direction.ts';
+import {scareFrame,EncounterDirector,revealEncounter,type FragmentRequest} from './scare-direction.ts';
+import {EncounterSight} from './encounter-sight.ts';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -15,7 +17,7 @@ import {aim,walkVector,type Block} from './fpv.ts';
 import {smoothstep,easeDoor,curtainOffset,rainY,ripple} from './motion.ts';
 import {rooms,doors,wallsFor,roomAt,houseWalk,type Room,type Door} from './house.ts';
 import {chapters} from './story.ts';
-import {evidenceArt} from './evidence-art.ts';
+import {evidenceArt,evidenceReading} from './evidence-art.ts';
 const rnd=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
 const clamp=T.MathUtils.clamp;
 function canvasTexture(w:number,h:number,paint:(g:CanvasRenderingContext2D)=>void){const c=document.createElement('canvas');c.width=w;c.height=h;paint(c.getContext('2d')!);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;}
@@ -25,9 +27,9 @@ function paperMap(title:string,body:string,red=false){const style=evidenceArt(ti
  g.strokeStyle=style.kind==='invitation'?'#c3a066':'#5d463b66';g.lineWidth=3;g.strokeRect(19,19,w-38,h-38);
  if(style.kind==='ticket'){for(let j=30;j<h-25;j+=12){g.fillStyle='#4c3a2d77';g.fillRect(w-100,j,3,7);} }
  if(style.kind==='ledger'||style.kind==='letter'){for(let j=125;j<h-30;j+=35){g.fillStyle='#73654925';g.fillRect(32,j,w-64,1);}}
- g.fillStyle=style.ink;g.textAlign='center';g.font='bold '+(style.kind==='ticket'?31:46)+'px Georgia';g.fillText(style.kind==='invitation'?'囍':style.kind==='ticket'?'VÉ ĐÒ':style.kind==='official'?'HỒ SƠ':style.kind==='ledger'?'SỔ LỆ':'GHI CHÉP',w/2,82,w-65);
+ g.fillStyle=style.ink;g.textAlign='center';g.font='bold '+(style.kind==='ticket'?31:46)+'px Georgia';g.fillText(style.by.toLocaleUpperCase('vi'),w/2,82,w-65);
  g.font='bold 29px Georgia';g.fillText(title,w/2,128,w-70);g.font=(style.kind==='letter'?'italic ':'')+'23px Georgia';
- const words=body.split(' ');let line='',y=170;for(const word of words){const next=(line+' '+word).trim();if(g.measureText(next).width>w-85){g.fillText(line,w/2,y);line=word;y+=30;}else line=next;if(y>h-77)break;}g.fillText(line,w/2,y);
+ const words=evidenceReading(body).body.split(' ');let line='',y=170;for(const word of words){const next=(line+' '+word).trim();if(g.measureText(next).width>w-85){g.fillText(line,w/2,y);line=word;y+=30;}else line=next;if(y>h-77)break;}g.fillText(line,w/2,y);
  g.font='italic 18px Georgia';g.fillText(style.date||style.by,w/2,h-32,w-60);
  if(style.kind==='official'||style.kind==='ledger'){g.strokeStyle='#8c343d88';g.strokeRect(w-145,h-95,79,53);g.fillStyle='#8b3440aa';g.font='bold 17px Georgia';g.fillText('HỒ SƠ',w-105,h-65);}
  });}
@@ -36,11 +38,11 @@ type GateVisual={door:Door;pivots:T.Group[];progress:number;curtains:Curtain[]};
 type Curtain={mesh:T.Mesh<T.PlaneGeometry>;base:Float32Array;w:number;h:number;dir:number;x:number;z:number;};
 type Rain={mesh:T.LineSegments;seeds:{x:number;z:number;y:number;speed:number}[]};
 type Ripple={mesh:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>;phase:number;};
-type Beat={room:number;time:number};
+type Beat={room:number;time:number;presented?:boolean};
 export class HorrorScene{
  private renderer:T.WebGLRenderer;private governor=new FrameGovernor();private fpsCap:FpsCap=60;private lastRender=-Infinity;private nextRender=-Infinity;private previousCap=0;private rafLast=0;private refreshTime=16.7;private lightAnchor=new T.Vector3(Infinity,Infinity,Infinity);private lastShadow=-Infinity;private lastStats=0;private sampleFrames=0;private sampleMs=0;private batch:BatchStats={before:0,after:0,trianglesBefore:0,trianglesAfter:0};private lastLightUpdate=-Infinity;private lightSources:T.PointLight[]=[];private lightPool:T.PointLight[]=[];private previewMode=false;private filmPaused=false;private statSink:((text:string)=>void)|null=null;private lastPick:number|null=null;private lastFps=0;private gpuLabel='WebGL';private appliedTier=-1;private world=new T.Scene();private camera=new T.PerspectiveCamera(75,1,.06,60);private house=new T.Group();
  private bank=new AssetBank();private ready=false;private disposed=false;private built=false;private chapter=0;private solved=new Set<number>();private blocks:Block[]=[];private targets:T.Mesh[]=[];
- private active=false;private mouseOver=false;private wasLocked=false;private pressed=new Set<string>();private yaw=0;private pitch=0;private last=performance.now();private clock=0;private moving=0;private gait=0;
+ private active=false;private mouseOver=false;private wasLocked=false;private pressed=new Set<string>();private yaw=0;private pitch=0;private last=performance.now();private clock=0;private moving=0;private gait=0;private footDistance=.48;
  private torch:T.SpotLight;private moon:T.DirectionalLight;private ray=new T.Raycaster();private center=new T.Vector2(0,0);
  private sensitivity=.0021;private quality=0;private reduced=false;private brightness=1.05;private shadowTex=shadowMap();
  private wall!:T.MeshStandardMaterial;private wood!:T.MeshStandardMaterial;private floor!:T.MeshStandardMaterial;private wet!:T.MeshStandardMaterial;private facade!:T.MeshStandardMaterial;private roofMetal!:T.MeshStandardMaterial;private roofClay!:T.MeshStandardMaterial;private moss!:T.MeshStandardMaterial;private soil!:T.MeshStandardMaterial;private dampWall!:T.MeshStandardMaterial;private silk!:T.MeshStandardMaterial;private floorWood!:T.MeshStandardMaterial;private reflectors:{room:number;mesh:Reflector}[]=[];private propViewer:PropViewer|null=null;private heldTorch:T.Group|null=null;private lockedModels=new Map<number,T.Group>();private artProps:T.Group[]=[];
@@ -48,7 +50,7 @@ export class HorrorScene{
  private cloth=new T.MeshStandardMaterial({name:'cloth',color:0x502225,roughness:1,side:T.DoubleSide});private linen=new T.MeshStandardMaterial({name:'linen',color:0xb6a58e,roughness:.94});
  private masonry=new T.MeshStandardMaterial({name:'masonry',color:0x6f7060,roughness:.93});private water=new T.MeshPhysicalMaterial({name:'water',color:0x182a2f,metalness:.42,roughness:.15,clearcoat:1,clearcoatRoughness:.08});
  private gates:GateVisual[]=[];private curtains:Curtain[]=[];private rains:Rain[]=[];private ripples:Ripple[]=[];private lamps:{light:T.PointLight;power:number;phase:number;room:number}[]=[];
- private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private director=new EncounterDirector();private scaresEnabled=true;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
+ private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private director=new EncounterDirector();private encounterSight=new EncounterSight();private scaresEnabled=true;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
  private host:HTMLElement;private interact:(id:number)=>void;private highlight:(id:number|null)=>void;private pause:()=>void;private enter:(id:number)=>void;
  constructor(host:HTMLElement,interact:(id:number)=>void,highlight:(id:number|null)=>void,pause:()=>void,enter:(id:number)=>void=()=>{}){this.host=host;this.interact=interact;this.highlight=highlight;this.pause=pause;this.enter=enter;
   this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(renderRatio(host.clientWidth,host.clientHeight,devicePixelRatio,this.governor.tier));try{const gl=this.renderer.getContext(),dbg=gl.getExtension('WEBGL_debug_renderer_info');if(dbg)this.gpuLabel=String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));}catch{}this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=this.brightness;this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;this.renderer.shadowMap.autoUpdate=false;host.append(this.renderer.domElement);this.renderer.domElement.tabIndex=0;
@@ -89,7 +91,7 @@ export class HorrorScene{
  closeProp(){this.propViewer?.dispose();this.propViewer=null;}
  capturePointer(){if(!this.active||!this.ready||document.pointerLockElement===this.renderer.domElement)return;this.renderer.domElement.focus();try{const r=this.renderer.domElement.requestPointerLock() as unknown as Promise<void>|void;if(r&&typeof r.catch==='function')void r.catch(()=>{});}catch{}}
  setSensitivity(v:number){this.sensitivity=clamp(v,.0008,.004);}
- setQuality(v:number){this.bank.setTextureQuality(v);this.governor.setQuality(v);this.applyRenderProfile();}
+ setQuality(v:number){this.bank.setTextureQuality(v);this.governor.setQuality(v,softwareRenderer(this.gpuLabel)?'software':integratedRenderer(this.gpuLabel)?'integrated':'standard');this.applyRenderProfile();}
  setFpsCap(cap:FpsCap){this.fpsCap=cap;this.lastRender=this.nextRender=-Infinity;}
  setFilmPaused(v:boolean){this.filmPaused=v;}
  setStatsSink(fn:(text:string)=>void){this.statSink=fn;}
@@ -115,7 +117,7 @@ export class HorrorScene{
   for(const l of this.lightPool){const src=l.userData.source as T.PointLight|undefined;if(!l.visible||!src)continue;l.position.copy(src.position);l.color.copy(src.color);l.distance=src.distance;l.decay=src.decay;l.intensity=src.intensity;}
  }
  private updateStats(now:number,interval:number){
-  if(interval<250&&interval>0){this.sampleMs+=interval;this.sampleFrames++;}
+  if(Number.isFinite(interval)&&interval>0){this.sampleMs+=interval;this.sampleFrames++;}
   if(now-this.lastStats<650)return;
   this.lastFps=this.sampleFrames?1000*this.sampleFrames/this.sampleMs:0;const info=this.renderer.info,can=this.renderer.domElement;
   const label=this.governor.auto?'Auto → '+profiles[this.governor.tier].name:profiles[this.governor.tier].name;
@@ -143,7 +145,7 @@ export class HorrorScene{
   const looks:[number,number,number][]=[[0,1.25,3.77],[0,1.25,-3.08],[-7.25,1.38,-1.0],[7.85,2.02,-2.64],[-2.5,1.25,-13.55],[.15,1.25,-4.55]];
   this.camera.position.fromArray(cams[room]);this.camera.lookAt(...looks[room]);this.torch.visible=true;
  }
- previewTrigger(room:number){if(!this.ready||this.chapter!==room)return;this.beat={room,time:0};}
+ previewTrigger(room:number,afterMemory=false){if(!this.ready||this.chapter!==room)return;this.beat={room,time:afterMemory?.32:0,presented:afterMemory};}
  previewIsPlaying(){return this.beat!==null;}
 
  setActive(on:boolean){this.active=on;if(!on){this.pressed.clear();this.wasLocked=false;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();}}
@@ -217,14 +219,18 @@ export class HorrorScene{
  private moonPattern(x:number,y:number,z:number,tx:number,ty:number,tz:number){const tex=canvasTexture(256,256,g=>{g.fillStyle='#05070b';g.fillRect(0,0,256,256);for(let i=0;i<8;i++){g.fillStyle='#bac5d8';g.fillRect(5,i*32+5,246,17);}});const light=new T.SpotLight(0x779ccf,95,8,.55,.35,1.45);light.position.set(x,y,z);light.target.position.set(tx,ty,tz);light.map=tex;light.castShadow=true;light.shadow.mapSize.set(512,512);light.shadow.bias=-.0008;this.house.add(light,light.target);}
  private dressing(){
   // I — wet porch; the invitation hangs at the entry, not a generic table.
-  this.lamp(0,1.52,1.35,3.88,38);this.box(.39,.09,.32,1.52,1.28,3.88,this.wood,true);this.model('stitch_red_invitation',-.65,1.37,3.65,.19,.27,.018,0);this.target(0,0,-.65,1.52,3.65,.54,.55,.38);
+  this.lamp(0,1.52,1.35,3.88,38);this.box(.39,.09,.32,1.52,1.28,3.88,this.wood,true);// Fixed timber jamb, outside the door sweep. The plain reverse no longer
+  // faces the player from inside the doorway after the door opens.
+  this.model('stitch_red_invitation',-1.46,1.37,3.66,.21,.29,.018,0);
+  this.box(.022,.016,.03,-1.46,1.64,3.67,this.iron);
+  this.target(0,0,-1.46,1.52,3.66,.54,.55,.38);
   this.model('wooden_table_02',3.23,0,4.42,1.35,.88,.65,0,true);this.sheet(0,1,3.28,.895,4.44,-.08);this.model('wooden_table_02',-3.1,0,4.38,1.15,.89,.65,0,true);this.lockedModels.set(0,this.model('stitch_ritual_lockbox',-3.1,.9,4.37,.51,.30,.34,0));this.target(0,-1,-3.1,1.06,4.37,.72,.45,.52);
   this.model('wooden_broom',3.93,0,6.91,.25,1.18,.13,.25);this.model('ceramic_pot',-3.9,0,6.8,.45,.49,.45,0,true);this.weather(0,7.6,8.3,4.2,610);this.puddle(0,-.32,7.85,2.3,.63);this.puddle(0,2.7,6.45,1.1,.6);const blue=new T.PointLight(0x689bd6,20,7,2);blue.position.set(-4.8,2.87,6.85);this.house.add(blue);this.model('fern_02',-5.1,0,5.65,1.4,.5,1.3,.8);this.model('fern_02',-5.45,0,7.95,1.4,.48,1.3,1.6);
   // II — dining room: actual tea objects, reading journal, lamps, uneven furniture.
   this.model('chinese_tea_table',.0,0,-.45,1.86,.98,1.18,0,true);this.box(1.65,.018,1.02,0,.993,-.45,this.silk);this.model('stitch_brass_offering_tray',.12,1.01,-.33,.64,.046,.64,0);
   this.model('tea_set_01',-.48,1.0,-.45,.40,.22,.30,-.11);this.model('brass_candleholders',.28,1,-.87,.28,.36,.25,0);this.model('wooden_bowl_01',.59,1,-.22,.22,.09,.22);
   this.target(1,-1,0,1.18,-.45,2.05,.5,1.05);this.lamp(1,.62,1,-.91,28,0xffb66c);
-  this.model('vintage_cabinet_01',-2.65,0,-2.80,1.46,2.34,.49,0,true);this.model('ceramic_vase_01',-2.95,1.18,-2.48,.18,.31,.18);this.model('chinese_console_table',3.05,0,-2.95,1.72,.94,.48,0,true);
+  this.model('vintage_cabinet_01',-2.65,0,-2.80,1.46,2.34,.49,0,true);this.model('chinese_console_table',3.05,0,-2.95,1.72,.94,.48,0,true);this.model('ceramic_vase_01',2.48,.94,-2.95,.18,.31,.18);
   this.sheet(1,0,3.07,.965,-2.94,.08);
   this.model('wooden_table_02',-3.28,0,2.3,1.38,.93,.65,-.08,true);this.model('stitch_family_ledger',-3.28,.94,2.3,.36,.12,.29,.08);this.sheet(1,1,-3.58,.955,2.16,-.08);
   this.model('painted_wooden_chair_02',-1.52,0,-.54,.54,.94,.5,-Math.PI/2,true);
@@ -243,7 +249,7 @@ export class HorrorScene{
   this.model('wooden_bookshelf_worn',9.48,0,.65,1.4,2.27,.47,-Math.PI/2,true);this.model('wooden_bookshelf_worn',8.8,0,2.32,1.7,2.28,.49,Math.PI,true);for(const y of [.4,.86,1.32,1.77]){this.model('book_encyclopedia_set_01',9.22,y,.65,.92,.28,.33,-Math.PI/2);this.model('book_encyclopedia_set_01',8.8,y,2.04,1.26,.29,.33,Math.PI);}this.model('stitch_family_ledger',7.24,.98,-1.57,.39,.13,.34,.04);this.model('stitch_historical_pen',7.49,1.02,-1.24,.15,.02,.02,.35);
   this.sheet(3,0,7.68,1.015,-1.42,-.08);this.sheet(3,1,8.13,1.015,-1.29,.14);
   this.target(3,-1,7.58,1.15,-1.81,.75,.33,.58);this.model('binder_notebook',7.57,1.07,-1.87,.31,.09,.28,-.1);this.oldCalendar(5.48,1.78,-2.63);
-  for(let j=0;j<12;j++){const mat=new T.MeshStandardMaterial({map:paperMap('HỒ SƠ','Dấu mực đã phai.'),roughness:1,side:T.DoubleSide});const p=new T.Mesh(new T.PlaneGeometry(.24,.34),mat);p.rotation.set(-Math.PI/2,0,rnd(j)*Math.PI);p.position.set(6.3+rnd(j+19)*2.71,.014,.38+rnd(j+7)*1.15);this.house.add(p);}
+  const filePaper=new T.MeshStandardMaterial({map:paperMap('HỒ SƠ','Dấu mực đã phai.'),roughness:1,side:T.DoubleSide}),fileLeaf=new T.PlaneGeometry(.24,.34);for(let j=0;j<12;j++){const p=new T.Mesh(fileLeaf,filePaper);p.rotation.set(-Math.PI/2,0,rnd(j)*Math.PI);p.position.set(6.3+rnd(j+19)*2.71,.014,.38+rnd(j+7)*1.15);this.house.add(p);}
   this.model('painted_wooden_chair_02',7.63,0,-.59,.51,.91,.49,Math.PI,true);const fileFill=new T.PointLight(0xabae9c,12,6,2);fileFill.position.set(6.15,2.62,1.38);this.house.add(fileFill);
   const backing=new T.Mesh(new T.PlaneGeometry(.81,.53),new T.MeshStandardMaterial({map:canvasTexture(768,500,g=>{g.fillStyle='#b4a487';g.fillRect(0,0,768,500);for(let i=0;i<1800;i++){g.fillStyle=i%2?'#6a3f2220':'#f1d9ac32';g.fillRect(rnd(i)*768,rnd(i+56)*500,2+rnd(i+8)*18,1+rnd(i+3)*6);}g.strokeStyle='#59392355';g.lineWidth=3;g.strokeRect(22,22,724,456);g.fillStyle='#73604c';g.font='26px Georgia';g.fillText('SỔ HỒ SƠ',39,65);}),roughness:.95,side:T.DoubleSide}));backing.position.set(7.85,2.02,-2.635);this.house.add(backing);
   const warningMat=new T.MeshStandardMaterial({map:canvasTexture(768,500,g=>{g.fillStyle='#632724';g.font='italic bold 180px Georgia';g.textAlign='center';g.translate(384,270);g.rotate(-.08);g.fillText('HỦY',0,58);}),transparent:true,opacity:1,roughness:.92,depthWrite:false});this.warningSign=new T.Mesh(new T.PlaneGeometry(.81,.53),warningMat);this.warningSign.position.set(7.85,2.02,-2.631);this.warningSign.visible=false;this.house.add(this.warningSign);
@@ -330,15 +336,39 @@ export class HorrorScene{
   if(this.maiRig){this.maiRig.root.rotation.set(0,0,0);poseMai(this.maiRig,0,0,0,true);}
   this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*Math.PI/2;m.position.x=(i===0?-1:1)*1.85;});
  }
+ private requestMemory(room:number){
+  const director=this.director,detail:FragmentRequest={room,onPresented:()=>director.present(room),onCancelled:()=>director.decline(room),onFinished:()=>{
+   // The memory releases the player back into the same shot. When the actual
+   // porch is in view, let the living Mai cross it; this is the quiet tail of
+   // the same cue, not another sting or a forced camera cut.
+   if(room===0&&this.chapter===0&&this.active&&!this.beat&&this.scaresEnabled&&!this.reduced&&this.encounterSight.has(0,this.camera,this.house))
+    this.beat={room,time:.32,presented:true};
+  }};
+  if(typeof window==='undefined'){detail.onCancelled();return;}
+  window.dispatchEvent(new CustomEvent('mh:memory-fragment',{detail}));
+ }
  private animateBeat(dt:number,reduce:boolean){
   if(reduce||!this.scaresEnabled){this.cancelScare();return;}
-  if(this.active&&this.director.armed&&!this.beat){
-   const p=this.camera.position,room=this.director.advance(roomAt(p.x,p.z),p.x,p.z,this.yaw,dt,this.pitch);
-   if(room!==null&&room===this.chapter)this.beat={room,time:0};
+  if(this.active&&!this.beat&&!this.previewMode){
+   const p=this.camera.position,r=roomAt(p.x,p.z);
+   if(r===this.chapter&&(this.director.armed||!this.solved.has(r))){
+    if(!this.solved.has(r))this.director.explore(r,p.x,p.z,this.yaw,this.pitch);
+    const offer=this.director.advance(r,p.x,p.z,this.yaw,dt,this.pitch,()=>this.encounterSight.has(r,this.camera,this.house));
+    if(offer?.delivery==='world')this.beat={room:r,time:0};
+    else if(offer)this.requestMemory(r);
+   }
   }
   if(!this.beat||(!this.active&&!this.previewMode))return;
   const b=this.beat;b.time+=dt;const t=b.time,f=scareFrame(b.room,t);
   if(f.done||b.room!==this.chapter){this.resetBeat();return;}
+  if(!b.presented&&((f.visible&&f.reveal>.08)||f.sign)){
+   // The player may have turned between eligibility and the first visible
+   // frame. Never spend a hidden actor or play a disconnected sting.
+   if(!this.previewMode&&!this.encounterSight.has(b.room,this.camera,this.house)){
+    this.beat=null;this.requestMemory(b.room);return;
+   }
+   b.presented=true;if(!this.previewMode)this.director.present(b.room);revealEncounter(b.room);
+  }
   this.scareLamp=f.lamp;this.scareTorch=f.torch;
   this.torch.intensity=66*f.torch;this.renderer.toneMappingExposure=this.brightness*(b.room===3?.37+.63*f.lamp:b.room===2?.78+.22*f.lamp:1);
   if(this.warningSign)this.warningSign.visible=b.room===3&&f.sign;
@@ -375,8 +405,9 @@ export class HorrorScene{
   if(full&&!this.filmPaused&&this.ready&&this.governor.sample(interval,Math.min(this.fpsCap,this.refreshTime<11?120:this.refreshTime<25?60:30) as FpsCap))this.applyRenderProfile();
   const unlocked=new Set<number>();this.gates.forEach((g,i)=>{const next=easeDoor(g.progress,this.solved.has(g.door.required),dt,reduce);if(Math.abs(next-g.progress)>.000001){g.progress=next;this.updateGate(g);}if(g.progress>.85)unlocked.add(i);});
   if(this.active&&this.ready){const speed=dt*(this.pressed.has('shift')?3.08:1.97),z=(this.pressed.has('w')||this.pressed.has('arrowup')?1:0)-(this.pressed.has('s')||this.pressed.has('arrowdown')?1:0),x=(this.pressed.has('d')||this.pressed.has('arrowright')?1:0)-(this.pressed.has('a')||this.pressed.has('arrowleft')?1:0),p=this.camera.position;
-   const steps=Math.max(1,Math.ceil(dt/.027)),{dx,dz}=walkVector(this.yaw,x,z,speed/steps);let moved=false;
+   const steps=Math.max(1,Math.ceil(dt/.027)),{dx,dz}=walkVector(this.yaw,x,z,speed/steps);const oldX=p.x,oldZ=p.z;let moved=false;
    if(x||z)for(let i=0;i<steps;i++){if(houseWalk(p.x+dx,p.z,this.blocks,unlocked)){p.x+=dx;moved||=Math.abs(dx)>0;}if(houseWalk(p.x,p.z+dz,this.blocks,unlocked)){p.z+=dz;moved||=Math.abs(dz)>0;}}
+   if(moved){this.footDistance+=Math.hypot(p.x-oldX,p.z-oldZ);if(this.footDistance>=.77){this.footDistance%=.77;window.dispatchEvent(new CustomEvent('mh:footstep',{detail:{room:this.chapter}}));}}
    this.moving=T.MathUtils.lerp(this.moving,moved&&!reduce?1:0,Math.min(dt*8,1));this.gait+=dt*8.2*this.moving;p.y=1.65+Math.sin(this.gait)*.018*this.moving;
    this.camera.rotation.set(this.pitch,this.yaw,0);const id=roomAt(p.x,p.z);if(id!==null&&id!==this.prevRoom){this.prevRoom=id;if(id===this.chapter+1&&this.solved.has(this.chapter))this.enter(id);}
    const pick=this.pick();if(pick!==this.lastPick||this.frame%10===0){this.lastPick=pick;this.highlight(pick);}

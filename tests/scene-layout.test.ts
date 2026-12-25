@@ -17,8 +17,16 @@ for(const [mode,Class] of [['optimized',HorrorScene],['compatible',CompatibleSce
  try{
   // Real Three.js scene geometry, with the GPU renderer and glTF assets stubbed only for this headless layout test.
   const scene:any=Object.create(Class.prototype),mat=new T.MeshStandardMaterial();
-  Object.assign(scene,{built:false,house:new T.Group(),bank:{model(id:string,x:number,y:number,z:number,w:T.Vector3,yaw:number){assert.ok(modelIds.has(id),'Missing '+id);const g=new T.Group();g.position.set(x,y,z);g.rotation.y=yaw;g.add(new T.Mesh(new T.BoxGeometry(w.x,w.y,w.z),mat));return g;}},wood:mat,wall:mat,floor:mat,wet:mat,facade:mat,roofMetal:mat,roofClay:mat,moss:mat,soil:mat,dampWall:mat,silk:mat,floorWood:mat,reflectors:[],lockedModels:new Map(),dark:mat,iron:mat,cloth:mat,linen:mat,masonry:mat,water:mat,shadowTex:new T.Texture(),gates:[],curtains:[],rains:[],ripples:[],lamps:[],blocks:[],targets:[],chairs:[]});
+  const placements:{id:string;x:number;y:number;z:number;size:T.Vector3}[]=[];
+  Object.assign(scene,{built:false,house:new T.Group(),bank:{model(id:string,x:number,y:number,z:number,w:T.Vector3,yaw:number){assert.ok(modelIds.has(id),'Missing '+id);placements.push({id,x,y,z,size:w.clone()});const g=new T.Group();g.position.set(x,y,z);g.rotation.y=yaw;g.add(new T.Mesh(new T.BoxGeometry(w.x,w.y,w.z),mat));return g;}},wood:mat,wall:mat,floor:mat,wet:mat,facade:mat,roofMetal:mat,roofClay:mat,moss:mat,soil:mat,dampWall:mat,silk:mat,floorWood:mat,reflectors:[],lockedModels:new Map(),dark:mat,iron:mat,cloth:mat,linen:mat,masonry:mat,water:mat,shadowTex:new T.Texture(),gates:[],curtains:[],rains:[],ripples:[],lamps:[],blocks:[],targets:[],chairs:[]});
   scene.build();
+  const invite=placements.find(p=>p.id==='stitch_red_invitation')!,entry=doors.find(d=>d.a===0&&d.b===1)!;
+  assert.ok(invite.x+invite.size.x/2<entry.from && Math.abs(invite.z-entry.line)<.22,'invitation must be mounted outside the entry door opening');
+  const vase=placements.find(p=>p.id==='ceramic_vase_01' && roomAt(p.x,p.z)===1)!;
+  const onConsole=placements.some(p=>p.id==='chinese_console_table'
+    && Math.abs(p.x-vase.x)<(p.size.x-vase.size.x)/2 && Math.abs(p.z-vase.z)<(p.size.z-vase.size.z)/2
+    && Math.abs((p.y+p.size.y)-vase.y)<.012);
+  assert.ok(onConsole,'dining-room vase must sit on its support, not hang beside the cabinet');
   const beforeTargets=scene.targets.map((t:T.Mesh)=>t.position.clone());
   const pivots=scene.gates.flatMap((g:any)=>g.pivots);
   const pivotParents=pivots.map((p:T.Group)=>p.parent);

@@ -11,7 +11,7 @@ shot(7,[7.0,1.68,-.4],[7.20,1.48,-.57],[7.24,1.04,-1.57],'“Hãy trở về nh�
 shot(5,[-2.21,1.65,7.22],[-1.75,1.59,6.25],[0,1.5,3.6],'Tôi tưởng căn nhà đã bỏ hoang. Nhưng phía sau cánh cửa, một chiếc đèn vẫn cháy.',{caption:'Hiện tại · Căn nhà họ Trần',fov:65})]},
 {id:'chapter-0',title:'Lá thư chưa gửi',chapter:0,shots:[
 shot(5,[-2.9,1.62,5.36],[-2.93,1.31,4.99],[-3.05,1.13,4.41],'Lan đã cất chìa khóa để một ngày có người đến tìm hiểu sự thật.',{caption:'Vật chứng 01 · Tủ khóa',showKey:true,fov:40}),
-shot(6,[-.28,1.7,5.54],[-.44,1.55,5.18],[-.65,1.52,3.65],'Trên thiệp có tên Mai và Khải, nhưng người cháu chưa từng nghe ngoại nhắc đến một đám cưới nào.',{fov:54,proof:'Thiệp lễ: 18 tháng Chạp 1968',proofText:'Mời người chứng lễ. Cô dâu: Mai. Chú rể: Khải. Nhà số 7.'}),
+shot(6,[-.28,1.7,5.54],[-.44,1.55,5.18],[-1.46,1.52,3.66],'Trên thiệp có tên Mai và Khải, nhưng người cháu chưa từng nghe ngoại nhắc đến một đám cưới nào.',{fov:54,proof:'Thiệp lễ: 18 tháng Chạp 1968',proofText:'Mời người chứng lễ. Cô dâu: Mai. Chú rể: Khải. Nhà số 7.'}),
 shot(5,[1.41,1.61,5.8],[.75,1.57,5.1],[0,1.4,1.8],'“Trong sổ lễ có điều không đúng.” Trong thoáng chốc, gian khách như sáng đèn trở lại.',{era:'memory',fov:75})]},
 {id:'chapter-1',title:'Chữ ký không phải của Mai',chapter:1,shots:[
 shot(6,[1.1,1.61,1.9],[.55,1.45,.94],[-2.8,1.18,2.10],'Mâm lễ được bày đúng thứ tự. Nhưng cả hai ghế đều trống.',{caption:'Hồi tưởng · Đêm 18 tháng Chạp 1968',era:'memory',fov:54,actors:[{id:'phuc',from:[-2.60,0,2.25],yaw:-Math.PI/2,pose:'idle'}]}),
@@ -47,7 +47,7 @@ export const epilogues:Record<'liberate'|'leave'|'accept',Film>={
  leave:{id:'ending-leave',title:'Tấm thiệp gửi lại',chapter:5,shots:[
  shot(6,[.3,1.65,-6.7],[.3,1.6,-7.5],[0,1.15,-4.36],'Tôi cất hồ sơ nhưng để trang sổ giả nằm nguyên trên bàn.'),
  shot(7,[-1.1,1.65,5.1],[-1.6,1.62,6.8],[0,1.46,3.5],'Cửa đóng lại sau lưng. Tôi tưởng chuyện đã kết thúc.'),
- shot(7,[-.15,1.52,5.2],[-.35,1.42,4.68],[-.65,1.45,3.65],'Sáng hôm sau, một thiệp đỏ xuất hiện trước cửa nhà. Lần này, tên người chứng là tôi.',{proof:'Thiệp mời · Người chứng mới',proofText:'Ô dành cho người chứng không còn trống. Tên người nhận: bạn.',caption:'Sáng hôm sau',dawn:.65})]},
+ shot(7,[-.15,1.52,5.2],[-.35,1.42,4.68],[-1.46,1.52,3.66],'Sáng hôm sau, một thiệp đỏ xuất hiện trước cửa nhà. Lần này, tên người chứng là tôi.',{proof:'Thiệp mời · Người chứng mới',proofText:'Ô dành cho người chứng không còn trống. Tên người nhận: bạn.',caption:'Sáng hôm sau',dawn:.65})]},
  accept:{id:'ending-accept',title:'Người ngồi ghế trống',chapter:5,shots:[
  shot(7,[.15,1.57,-6.2],[.05,1.31,-5.67],[0,1.12,-4.36],'Tôi ký vào ô người chứng. Cái tên Mai lại bị giữ lại.',{proof:'Sổ giả · Người chứng mới',proofText:'Chữ ký người chứng mới đã được điền. Đêm 23:11 bắt đầu lại.'}),
  shot(6,[0,1.65,-7.6],[0,1.58,-6.9],[1.85,.98,-6.32],'Chiếc ghế trống dịch nhẹ như có ai kéo nó về phía tôi.',{chairs:.45,fov:48}),
