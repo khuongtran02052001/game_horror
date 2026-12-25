@@ -1,6 +1,6 @@
 """Build a fresh Windows portable ZIP from the official Electron runtime ZIP.
 No access to previous game releases, credentials or saved games is needed.
-Usage: python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.2-Windows-x64.zip
+Usage: python scripts/package-electron-runtime.py electron-v45.8.2-win32-x64.zip Minh-Hon-v0.7.3-Windows-x64.zip
 Run npm ci and npm run build first. Uses only Python standard library.
 """
 import hashlib, json, re, shutil, struct, sys, zipfile

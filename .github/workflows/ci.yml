@@ -1,0 +1,49 @@
+name: Minh Hon checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/test-desktop-protocol.cjs
+      - run: node scripts/test-desktop-protocol.cjs --scare-preview
+  windows-portable:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build
+      - name: Download verified Electron and package offline game
+        run: |
+          curl --fail --location --retry 3 --output electron.zip https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip
+          python scripts/package-electron-runtime.py electron.zip release/Minh-Hon-Windows-x64.zip
+          sha256sum release/Minh-Hon-Windows-x64.zip > release/Minh-Hon-Windows-x64.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Minh-Hon-Windows-x64-${{ github.sha }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 14

@@ -1,4 +1,4 @@
-MINH HON - LE CUOI KHONG NGUOI | v0.7.2 Windows Desktop
+MINH HON - LE CUOI KHONG NGUOI | v0.7.3 Windows Desktop
 1. Close older Minh Hon versions. Extract the ENTIRE ZIP to a new folder.
 2. Open MinhHon/MinhHon.exe. No installation, Node.js, internet, or patch required.
 3. In Settings (Esc), use Auto + 60 FPS first. Press F2 while playing for real FPS,

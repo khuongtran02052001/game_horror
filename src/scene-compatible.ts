@@ -1,5 +1,7 @@
 import {FrameGovernor,renderRatio,profiles,type FpsCap} from './render-budget.ts';
 import {scareFrame} from './scare-direction.ts';
+import {SliceArt} from './slice-art.ts';
+import {SliceActor} from './slice-actor.ts';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -39,7 +41,7 @@ type Ripple={mesh:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>;phase:number;};
 type Beat={room:number;time:number};
 export class CompatibleScene{
  private renderer:T.WebGLRenderer;private governor=new FrameGovernor();private fpsCap:FpsCap=60;private lastRender=-Infinity;private nextRender=-Infinity;private oldCap=0;private lastShadow=-Infinity;private lastStats=0;private sampleMs=0;private sampleFrames=0;private previewMode=false;private filmPaused=false;private statSink:((s:string)=>void)|null=null;private gpu='WebGL';private resizeObserver:ResizeObserver|null=null;private world=new T.Scene();private camera=new T.PerspectiveCamera(75,1,.06,60);private house=new T.Group();
- private bank=new AssetBank();private ready=false;private disposed=false;private built=false;private chapter=0;private solved=new Set<number>();private blocks:Block[]=[];private targets:T.Mesh[]=[];
+ private bank=new AssetBank();private sliceArt:SliceArt|null=null;private sliceActor:SliceActor|null=null;private ready=false;private disposed=false;private built=false;private chapter=0;private solved=new Set<number>();private blocks:Block[]=[];private targets:T.Mesh[]=[];
  private active=false;private mouseOver=false;private wasLocked=false;private pressed=new Set<string>();private yaw=0;private pitch=0;private last=performance.now();private clock=0;private moving=0;private gait=0;
  private torch:T.SpotLight;private moon:T.DirectionalLight;private ray=new T.Raycaster();private center=new T.Vector2(0,0);
  private sensitivity=.0021;private quality=.85;private reduced=false;private brightness=1.05;private shadowTex=shadowMap();
@@ -70,12 +72,12 @@ export class CompatibleScene{
   this.facade=this.bank.material('dark_wooden_planks',2,1,0x9b8770,.8);
   this.wall=this.bank.material('worn_mossy_plasterwall',2,1.5,0xe0d4bd,.57);this.dampWall=this.bank.material('worn_mossy_plasterwall',2,1.6,0xc2c2b3,.74);
   this.floor=this.bank.material('stitch_cement_flower',5,4,0xc5b79e,.72);this.floorWood=this.bank.material('dark_wooden_planks',2,3,0xb2a18c,.65);
-  this.wet=this.bank.material('worn_tile_floor',4,3,0x9ba5a6,.52);this.wet.roughness=.44;this.wet.roughnessMap=null;this.wet.metalness=.19;
+  this.wet=this.bank.material('worn_tile_floor',4,3,0x9ba5a6,.52);this.wet.roughness=.57;this.wet.metalness=.04;
   this.roofMetal=this.bank.material('rusty_corrugated_iron',4,3,0xa0a3a5,.69);this.roofMetal.metalness=.55;
   this.roofClay=this.bank.material('clay_roof_tiles_02',4,3,0xb09070,.85);
   this.moss=this.bank.material('mossy_brick',2,1,0x929c7b,.85);this.soil=this.bank.material('brown_mud_leaves_01',4,3,0x8f9984,.72);
   this.silk=this.bank.material('stitch_wedding_silk',1,1,0xa56c66,.35);this.silk.side=T.DoubleSide;this.silk.roughness=.86;
-  this.cloth=this.silk;this.build();this.buildMemory();this.ferryStage=new FerryStage(this.bank);this.world.add(this.ferryStage.root);this.cast=new HistoricalCast(this.bank);this.world.add(this.cast.root);this.ready=true;
+  this.cloth=this.silk;this.build();this.sliceArt=new SliceArt(this.house);this.sliceActor=new SliceActor(this.bank);this.house.add(this.sliceActor.root);this.buildMemory();this.ferryStage=new FerryStage(this.bank);this.world.add(this.ferryStage.root);this.cast=new HistoricalCast(this.bank);this.world.add(this.cast.root);this.ready=true;
   this.heldTorch=this.bank.model('stitch_flashlight',.31,-.255,-.58,new T.Vector3(.105,.105,.32),0);this.heldTorch.rotation.x=-.20;this.heldTorch.rotation.y=-.12;this.heldTorch.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=false;}});this.camera.add(this.heldTorch);
  }
  verifyFrame(){if(!this.ready)throw Error('3D chưa khởi tạo');const ctx=this.renderer.getContext();if(ctx.isContextLost())throw Error('WebGL context bị mất');this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.world,this.camera);if(ctx.isContextLost()||this.renderer.info.render.calls<1)throw Error('Không render được hình học 3D');return this.renderer.info.render.calls;}
@@ -295,7 +297,7 @@ export class CompatibleScene{
  private weatherFrame(reduced:boolean){for(const r of this.rains){r.mesh.visible=!reduced&&this.filmEra==='present';if(reduced||this.filmEra!=='present')continue;const p=r.mesh.geometry.attributes.position;for(let i=0;i<r.seeds.length;i++){const s=r.seeds[i],y=rainY(s.y,s.speed,this.clock);p.setXYZ(i*2,s.x,y,s.z);p.setXYZ(i*2+1,s.x-.025,y+.19,s.z+.025);}p.needsUpdate=true;}for(const r of this.ripples){const f=ripple((this.clock+r.phase)%2.7,2.7,reduced);r.mesh.material.opacity=f.opacity;r.mesh.scale.setScalar(f.scale);}}
  private resetBeat(){
   this.beat=null;this.pendingBeat=null;this.scareLamp=1;this.scareTorch=1;
-  this.torch.intensity=66;this.renderer.toneMappingExposure=this.brightness;if(this.apparition)this.apparition.visible=false;if(this.ghostContact)this.ghostContact.visible=false;
+  this.torch.intensity=66;this.renderer.toneMappingExposure=this.brightness;this.sliceActor?.hide();if(this.apparition)this.apparition.visible=false;if(this.ghostContact)this.ghostContact.visible=false;
   if(this.warningSign)this.warningSign.visible=false;
   if(this.maiRig){this.maiRig.root.rotation.set(0,0,0);poseMai(this.maiRig,0,0,0,true);}
   this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*Math.PI/2;m.position.x=(i===0?-1:1)*1.85;});
@@ -304,15 +306,17 @@ export class CompatibleScene{
   if(this.active&&this.pendingBeat!==null&&this.pendingBeat===this.chapter){
    const room=this.pendingBeat;this.resetBeat();this.beat={room,time:0};
   }
-  if(!this.beat)return;
+  if(!this.beat||(!this.active&&!this.previewMode))return;
   const b=this.beat;b.time+=dt;const t=b.time,f=scareFrame(b.room,t);
   if(f.done||b.room!==this.chapter||reduce){this.resetBeat();return;}
   this.scareLamp=f.lamp;this.scareTorch=f.torch;
   this.torch.intensity=66*f.torch;this.renderer.toneMappingExposure=this.brightness*(b.room===3?.37+.63*f.lamp:b.room===2?.78+.22*f.lamp:1);
   if(this.warningSign)this.warningSign.visible=b.room===3&&f.sign;
   if(this.apparition){
-   this.apparition.visible=f.visible;if(this.ghostContact){this.ghostContact.visible=f.visible;this.ghostContact.position.set(f.position[0],.012,f.position[1]);}
-   if(f.visible){
+   const memory=b.room===0&&this.sliceActor!==null;
+   if(memory)this.sliceActor?.update(t,f);
+   this.apparition.visible=f.visible&&!memory;if(this.ghostContact){this.ghostContact.visible=f.visible&&f.reveal>.008;this.ghostContact.material.opacity=.68*f.reveal;this.ghostContact.position.set(f.position[0],.012,f.position[1]);}
+   if(f.visible&&!memory){
     this.apparition.position.set(f.position[0],0,f.position[1]);
     const face=Math.atan2(this.camera.position.x-f.position[0],this.camera.position.z-f.position[1]);
     this.apparition.rotation.y=f.mode==='cross'?Math.PI/2:f.mode==='well'?-.8:face+Math.PI*(1-f.turn);
@@ -345,7 +349,7 @@ export class CompatibleScene{
    this.camera.rotation.set(this.pitch,this.yaw,0);const id=roomAt(p.x,p.z);if(id!==null&&id!==this.prevRoom){this.prevRoom=id;if(id===this.chapter+1&&this.solved.has(this.chapter))this.enter(id);}this.highlight(this.pick());
   }
   const current=roomAt(this.camera.position.x,this.camera.position.z);let reflected=false;for(const r of this.reflectors){r.mesh.visible=!reflected&&this.filmEra==='present'&&this.governor.tier===2&&r.room===current;if(r.mesh.visible)reflected=true;}if(this.heldTorch){this.heldTorch.visible=this.active;this.heldTorch.position.y=-.255+(reduce?0:Math.sin(this.gait)*.009*this.moving);}
-  this.animateBeat(dt,reduce);this.cinematic(dt,reduce);for(const l of this.lamps){const dim=this.beat?.room===l.room?this.scareLamp:1;l.light.intensity=l.power*dim*(reduce?1:1+.042*Math.sin(this.clock*4.8+l.phase)+.015*Math.sin(this.clock*10.4+l.phase));}
+  this.animateBeat(Math.min(.25,interval/1000),reduce);this.cinematic(dt,reduce);this.sliceArt?.update(this.filmEra==='present',current===0||current===1,this.governor.tier,this.beat?.room===0?this.scareLamp:1);for(const l of this.lamps){const dim=this.beat?.room===l.room?this.scareLamp:1;l.light.intensity=l.power*dim*(reduce?1:1+.042*Math.sin(this.clock*4.8+l.phase)+.015*Math.sin(this.clock*10.4+l.phase));}
   if(this.frame%12===0){const p=this.camera.position;for(const model of this.artProps)model.visible=Math.hypot(model.position.x-p.x,model.position.z-p.z)<12.5;}
   if(this.frame++%3===0){for(const c of this.curtains)this.wave(c,this.clock,reduce);this.weatherFrame(reduce);}
   if(this.ready){const p=profiles[this.governor.tier];this.renderer.shadowMap.autoUpdate=false;if(now-this.lastShadow>p.shadowMs){this.renderer.shadowMap.needsUpdate=true;this.lastShadow=now;}this.renderer.render(this.world,this.camera);}

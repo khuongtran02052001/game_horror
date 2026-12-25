@@ -8,7 +8,7 @@ export class AssetBank {
  private loaded:Promise<void>|null=null;
  load(onProgress?:(done:number,total:number)=>void){if(!this.loaded)this.loaded=this.start(onProgress);return this.loaded;}
  private async start(onProgress?:(done:number,total:number)=>void){
-  const response=await fetch('/assets-packed/manifest.json',{cache:'no-store'});if(!response.ok)throw Error('Thiếu bộ model v0.7.2 · HTTP '+response.status+'. Hãy giải nén đầy đủ bản sửa.');
+  const response=await fetch('/assets-packed/manifest.json',{cache:'no-store'});if(!response.ok)throw Error('Thiếu bộ model v0.7.3 · HTTP '+response.status+'. Hãy giải nén đầy đủ bản sửa.');
   const excluded=new Set(['treasure_chest','plaster_brick_01','stitch_paper_old','stitch_linen_old','stitch_brass']);
   const files=(await response.json() as Asset[]).filter(a=>!excluded.has(a.id));
   const loader=new GLTFLoader(),tx=new T.TextureLoader();let done=0,next=0;onProgress?.(done,files.length);

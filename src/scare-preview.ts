@@ -2,7 +2,7 @@ import {CompatibleScene as HorrorScene} from './scene-compatible.ts';
 import {films} from './films.ts';
 const q=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const names=['Hiên nhà','Gian khách','Phòng Mai','Phòng hồ sơ','Sân giếng','Gian thờ','Cận mặt trong cutscene'];
-const descriptions=['Bóng người lướt qua khe cửa trong lúc đèn chùng xuống.','Bóng đứng giữa rèm; từ từ ngoái đầu, rồi rút vào bóng tối.','Mai đứng quay lưng; đèn tối dần, đầu xoay rồi lao tới.','Một lần mất điện kéo dài; chữ HỦY hiện ra trong bóng tối.','Bóng nghiêng bên bờ giếng, lùi sâu vào bóng mưa.','Hai ghế lễ từ từ chuyển động, cô dâu xuất hiện phía gian thờ.','Cận cảnh: giữ nhịp im lặng, đầu xoay và dồn tới ống kính.'];
+const descriptions=['Bóng ký ức Mai đứng trong hiên, chậm rãi quay đầu rồi bước qua vùng sáng; đèn phục hồi sau khi bóng khuất.','Bóng đứng giữa rèm; từ từ ngoái đầu, rồi rút vào bóng tối.','Mai đứng quay lưng; đèn tối dần, đầu xoay rồi lao tới.','Một lần mất điện kéo dài; chữ HỦY hiện ra trong bóng tối.','Bóng nghiêng bên bờ giếng, lùi sâu vào bóng mưa.','Hai ghế lễ từ từ chuyển động, cô dâu xuất hiện phía gian thờ.','Cận cảnh: giữ nhịp im lặng, đầu xoay và dồn tới ống kính.'];
 let scene:HorrorScene;let token=0,loaded=false;const buttons=q('buttons');const options:HTMLButtonElement[]=[];
 function status(text:string){q('status').textContent=text;}
 function unlock(){options.forEach(b=>b.disabled=!loaded);}
