@@ -1,17 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {scareFrame,cues} from '../src/scare-direction.ts';
-test('Porch scare has a 9.8 second setup, moving memory and aftermath',()=>{
- assert.equal(cues[0].duration,9.8);
- assert.equal(scareFrame(0,1.8).visible,false);
- assert.equal(scareFrame(0,2.3).reveal,0);
- const pause=scareFrame(0,3.05),walk=scareFrame(0,4.75);
- assert.equal(pause.reveal,1);assert.equal(pause.gait,0);
- assert.ok(walk.travel>0&&walk.travel<4&&walk.gait>.9&&walk.lamp<.5);
- assert.ok(scareFrame(0,7).reveal<1);
- assert.equal(scareFrame(0,7.3).visible,false);
- assert.ok(scareFrame(0,7.3).lamp<1);
- assert.equal(scareFrame(0,9.8).lamp,1);
+test('Porch crossing begins in ordinary light, then restores the porch after Mai leaves',()=>{
+ assert.equal(cues[0].duration,9.8);assert.equal(scareFrame(0,.1).visible,false);
+ assert.equal(scareFrame(0,.15).reveal,0);assert.ok(scareFrame(0,.23).reveal>0);
+ const enter=scareFrame(0,.33),walk=scareFrame(0,4.75);
+ assert.equal(enter.reveal,1);assert.equal(enter.lamp,1);assert.equal(enter.gait,0);
+ assert.ok(walk.travel>0&&walk.travel<4&&walk.gait>.9&&walk.lamp<1);
+ assert.ok(scareFrame(0,6.65).reveal<1);assert.equal(scareFrame(0,6.8).visible,false);
+ assert.ok(scareFrame(0,6.8).lamp<1);assert.equal(scareFrame(0,9.8).lamp,1);
 });
 test('Porch walk does not reverse, teleport or leave the room',()=>{
  let last=-Infinity;
@@ -30,7 +27,7 @@ test('Skinned porch copy animates independently, restores opacity and can be hid
  group.add(mesh,head,thigh);
  const actor=new SliceActor({model:()=>group});
  assert.equal(actor.root.visible,false);assert.notEqual(mesh.material,source);
- actor.update(2.6,scareFrame(0,2.6));assert.ok(actor.root.visible);
+ actor.update(.23,scareFrame(0,.23));assert.ok(actor.root.visible);
  const m=mesh.material as T.MeshStandardMaterial;assert.ok(m.opacity>0&&m.opacity<1&&!m.depthWrite);
  actor.update(4.75,scareFrame(0,4.75));assert.equal(m.opacity,1);assert.equal(m.depthWrite,true);
  assert.ok(thigh.quaternion.angleTo(new T.Quaternion())>0.01);

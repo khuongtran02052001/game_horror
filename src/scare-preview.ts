@@ -2,13 +2,14 @@ import {CompatibleScene as HorrorScene} from './scene-compatible.ts';
 import {films} from './films.ts';
 const q=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const names=['Hiên nhà','Gian khách','Phòng Mai','Phòng hồ sơ','Sân giếng','Gian thờ','Cận mặt trong cutscene'];
-const descriptions=['Bóng ký ức Mai đứng trong hiên, chậm rãi quay đầu rồi bước qua vùng sáng; đèn phục hồi sau khi bóng khuất.','Bóng đứng giữa rèm; từ từ ngoái đầu, rồi rút vào bóng tối.','Mai đứng quay lưng; đèn tối dần, đầu xoay rồi lao tới.','Một lần mất điện kéo dài; chữ HỦY hiện ra trong bóng tối.','Bóng nghiêng bên bờ giếng, lùi sâu vào bóng mưa.','Hai ghế lễ từ từ chuyển động, cô dâu xuất hiện phía gian thờ.','Cận cảnh: giữ nhịp im lặng, đầu xoay và dồn tới ống kính.'];
+const descriptions=['Qua khe sáng ngoài hiên, Mai bước ngang, quay nhìn một thoáng rồi khuất khỏi tầm mắt.','Bên rèm cửa, một người đã đứng đó. Cô chỉ ngoái lại rồi rời đi; đèn không hề tắt.','Trong phòng Mai, một bóng áo quay phắt lại, bước sấn tới rồi biến mất trước khi ánh sáng kịp hồi.','Dấu HỦY xuất hiện trên vách trước khi điện lịm xuống. Đèn lên, dấu vẫn còn.','Bên bờ giếng, một dáng người lùi vào màn mưa. Ánh sáng vẫn như cũ.','Bóng cô dâu rời gian thờ. Hai chiếc ghế trống lần lượt xê dịch sau khi cô đã khuất.','Cận cảnh: giữ nhịp im lặng, đầu xoay và dồn tới ống kính.'];
 let scene:HorrorScene;let token=0,loaded=false;const buttons=q('buttons');const options:HTMLButtonElement[]=[];
 function status(text:string){q('status').textContent=text;}
 function unlock(){options.forEach(b=>b.disabled=!loaded);}
 function stop(){token++;if(!loaded)return;scene.previewStage(0);status('Sẵn sàng · chọn một cảnh để phát.');}
 async function play(n:number){
  if(!loaded)return;
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){stop();status('Đã tắt phát cảnh vì hệ thống đang dùng chế độ giảm chuyển động.');return;}
  const id=++token;
  q('title').textContent=names[n];q('desc').textContent=descriptions[n];q('state').textContent='ĐANG PHÁT';
  scene.previewStage(n===6?2:n);
@@ -22,7 +23,7 @@ async function play(n:number){
   await new Promise(r=>setTimeout(r,1200));if(id!==token)return;
   status('Cảnh cận mặt · đang phát');
   const start=performance.now();
-  await new Promise<void>(resolve=>{function frame(now:number){if(id!==token){resolve();return;}const p=Math.min(1,(now-start)/(shot!.seconds*1000));scene.filmShot(shot!,p,false);if(p<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});
+  await new Promise<void>(resolve=>{function frame(now:number){if(id!==token){resolve();return;}const p=Math.min(1,(now-start)/(shot!.seconds*1000));if(matchMedia('(prefers-reduced-motion: reduce)').matches){stop();resolve();return;}scene.filmShot(shot!,p,false);if(p<1)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});
   if(id!==token)return;scene.endFilm();scene.previewStage(2);
  }else{
   await new Promise(r=>setTimeout(r,850));if(id!==token)return;

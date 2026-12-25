@@ -1,5 +1,5 @@
 import {FrameGovernor,profiles,renderRatio,frameDue,batchStaticMeshes,throttleReflection,type FpsCap,type BatchStats} from './render-budget.ts';
-import {scareFrame} from './scare-direction.ts';
+import {scareFrame,EncounterDirector} from './scare-direction.ts';
 import * as T from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -48,7 +48,7 @@ export class HorrorScene{
  private cloth=new T.MeshStandardMaterial({name:'cloth',color:0x502225,roughness:1,side:T.DoubleSide});private linen=new T.MeshStandardMaterial({name:'linen',color:0xb6a58e,roughness:.94});
  private masonry=new T.MeshStandardMaterial({name:'masonry',color:0x6f7060,roughness:.93});private water=new T.MeshPhysicalMaterial({name:'water',color:0x182a2f,metalness:.42,roughness:.15,clearcoat:1,clearcoatRoughness:.08});
  private gates:GateVisual[]=[];private curtains:Curtain[]=[];private rains:Rain[]=[];private ripples:Ripple[]=[];private lamps:{light:T.PointLight;power:number;phase:number;room:number}[]=[];
- private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private pendingBeat:number|null=null;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
+ private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private director=new EncounterDirector();private scaresEnabled=true;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
  private host:HTMLElement;private interact:(id:number)=>void;private highlight:(id:number|null)=>void;private pause:()=>void;private enter:(id:number)=>void;
  constructor(host:HTMLElement,interact:(id:number)=>void,highlight:(id:number|null)=>void,pause:()=>void,enter:(id:number)=>void=()=>{}){this.host=host;this.interact=interact;this.highlight=highlight;this.pause=pause;this.enter=enter;
   this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(renderRatio(host.clientWidth,host.clientHeight,devicePixelRatio,this.governor.tier));try{const gl=this.renderer.getContext(),dbg=gl.getExtension('WEBGL_debug_renderer_info');if(dbg)this.gpuLabel=String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));}catch{}this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=this.brightness;this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;this.renderer.shadowMap.autoUpdate=false;host.append(this.renderer.domElement);this.renderer.domElement.tabIndex=0;
@@ -124,10 +124,15 @@ export class HorrorScene{
  }
  setFov(v:number){this.camera.fov=clamp(v,65,90);this.camera.updateProjectionMatrix();}
  setBrightness(v:number){this.brightness=clamp(v,.75,1.6);this.renderer.toneMappingExposure=this.brightness;}
- setReducedMotion(v:boolean){this.reduced=v;}
+ setReducedMotion(v:boolean){this.reduced=v;if(v)this.cancelScare();}
+ setScaresEnabled(v:boolean){this.scaresEnabled=v;if(!v)this.cancelScare();}
+ resetScareSession(){this.director.restart();if(this.beat)this.resetBeat();}
+ private cancelScare(){this.director.cancel();if(this.beat)this.resetBeat();}
  setRoom(n:number,_clues:string[],_puzzle:string,solved:number[]=[],preservePosition=false){if(!this.ready)return;this.endCinematic();this.resetBeat();this.chapter=n;this.syncProgress(solved,true);if(!preservePosition){const r=rooms[n];this.camera.position.set(r.spawn[0],1.65,r.spawn[1]);this.yaw=n===0?-.41:n===1?-.24:n===2?Math.PI/2:n===3?-Math.PI/2:n===4?Math.PI/2:n===5?Math.PI:0;this.pitch=0;this.prevRoom=n;}this.camera.rotation.set(this.pitch,this.yaw,0);this.highlight(null);}
  syncProgress(solved:number[],instant=false){this.solved=new Set(solved);if(instant)for(const g of this.gates){g.progress=this.solved.has(g.door.required)?1:0;this.updateGate(g);}}
- scareBeat(room:number){this.pendingBeat=room;}
+ scareBeat(room:number){if(this.ready&&this.scaresEnabled&&!this.reduced&&this.chapter===room&&!this.beat){
+  const p=this.camera.position;this.director.arm(room,p.x,p.z,this.yaw,this.pitch);
+ }}
  // Isolated developer preview: use the existing gameplay beat, but frame its target
  // without activating input, pointer lock, progression or save storage.
  previewStage(room:number){
@@ -295,7 +300,7 @@ export class HorrorScene{
   this.keyProp=this.bank.model('stitch_historical_key',-2.96,1.208,4.48,new T.Vector3(.14,.023,.058),.25);this.keyProp.visible=false;this.house.add(this.keyProp);
  }
  private build(){if(this.built)return;this.built=true;this.box(70,.15,70,0,-.23,-4,this.soil);for(const r of rooms)this.architecture(r);for(const d of doors)this.gate(d);this.dressing();this.extraEvidence();for(const [i,p] of [[-7.2,9.8],[-5,12],[7.9,9.2],[11.5,-4.3],[-7.7,-13.1],[2,-17.3],[-4.8,-17.2],[-5.8,-10.7],[-6.3,-14.1],[5.8,-15.5],[-10,9],[-5.65,4.8],[-5.9,6.6]].entries())this.palm(p[0],p[1],4.7+rnd(i+1)*2.4);this.apparition=this.ghost();}
- beginFilm(){if(!this.ready)return;this.filmPaused=false;this.endCinematic();this.resetBeat();this.setActive(false);this.closeProp();const fog=this.world.fog as T.FogExp2;this.filmView={position:this.camera.position.clone(),quaternion:this.camera.quaternion.clone(),torch:this.torch.visible,moon:this.moon.color.clone(),intensity:this.moon.intensity,fov:this.camera.fov,background:(this.world.background as T.Color).clone(),fog:fog.color.clone(),density:fog.density};this.torch.visible=false;this.pendingBeat=null;this.beat=null;}
+ beginFilm(){if(!this.ready)return;this.filmPaused=false;this.endCinematic();this.resetBeat();this.setActive(false);this.closeProp();const fog=this.world.fog as T.FogExp2;this.filmView={position:this.camera.position.clone(),quaternion:this.camera.quaternion.clone(),torch:this.torch.visible,moon:this.moon.color.clone(),intensity:this.moon.intensity,fov:this.camera.fov,background:(this.world.background as T.Color).clone(),fog:fog.color.clone(),density:fog.density};this.torch.visible=false;}
  filmShot(shot:Shot,progress:number,reduce=false){
   if(!this.filmView)return;const p=reduce?0:shot.scare?smoothstep(Math.max(0,(progress-.48)/.38)):smoothstep(progress);const era=shot.era||'present';const ferry=era==='ferry1968'||era==='ferryPresent',memory=era==='memory';this.filmEra=era;this.house.visible=!ferry;this.memorySet.visible=memory;this.ferryStage?.set(era,profiles[this.governor.tier].reflection?1.5:.85,this.clock,progress,shot.depart,reduce);this.cast?.stage(shot.actors,progress*shot.seconds,progress,reduce);
   this.camera.position.fromArray(shot.from).lerp(new T.Vector3(...shot.to),p);this.camera.lookAt(...shot.look);const fov=shot.fov||this.filmView.fov;if(this.camera.fov!==fov){this.camera.fov=fov;this.camera.updateProjectionMatrix();}
@@ -319,19 +324,21 @@ export class HorrorScene{
  private pick(){this.camera.updateMatrixWorld();this.ray.setFromCamera(this.center,this.camera);this.ray.far=2.75;const hits=this.ray.intersectObjects(this.targets.filter(t=>t.userData.room===this.chapter),false);return hits[0]?Number(hits[0].object.userData.id):null;}
  private weatherFrame(reduced:boolean){const profile=profiles[this.governor.tier],cam=this.camera.position;for(const r of this.rains){const [x,z]=r.mesh.userData.center as number[];r.mesh.visible=!reduced&&this.filmEra==='present'&&Math.hypot(cam.x-x,cam.z-z)<14;if(!r.mesh.visible)continue;const p=r.mesh.geometry.attributes.position,n=Math.ceil(r.seeds.length*profile.rain);r.mesh.geometry.setDrawRange(0,n*2);for(let i=0;i<n;i++){const s=r.seeds[i],y=rainY(s.y,s.speed,this.clock);p.setXYZ(i*2,s.x,y,s.z);p.setXYZ(i*2+1,s.x-.025,y+.19,s.z+.025);}p.needsUpdate=true;}for(const r of this.ripples){r.mesh.visible=this.filmEra==='present'&&cam.distanceTo(r.mesh.position)<13;const f=ripple((this.clock+r.phase)%2.7,2.7,reduced);r.mesh.material.opacity=f.opacity;r.mesh.scale.setScalar(f.scale);}}
  private resetBeat(){
-  this.beat=null;this.pendingBeat=null;this.scareLamp=1;this.scareTorch=1;
+  this.beat=null;this.director.cancel();this.scareLamp=1;this.scareTorch=1;
   this.torch.intensity=66;this.renderer.toneMappingExposure=this.brightness;if(this.apparition)this.apparition.visible=false;if(this.ghostContact)this.ghostContact.visible=false;
   if(this.warningSign)this.warningSign.visible=false;
   if(this.maiRig){this.maiRig.root.rotation.set(0,0,0);poseMai(this.maiRig,0,0,0,true);}
   this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*Math.PI/2;m.position.x=(i===0?-1:1)*1.85;});
  }
  private animateBeat(dt:number,reduce:boolean){
-  if(this.active&&this.pendingBeat!==null&&this.pendingBeat===this.chapter){
-   const room=this.pendingBeat;this.resetBeat();this.beat={room,time:0};
+  if(reduce||!this.scaresEnabled){this.cancelScare();return;}
+  if(this.active&&this.director.armed&&!this.beat){
+   const p=this.camera.position,room=this.director.advance(roomAt(p.x,p.z),p.x,p.z,this.yaw,dt,this.pitch);
+   if(room!==null&&room===this.chapter)this.beat={room,time:0};
   }
-  if(!this.beat)return;
+  if(!this.beat||(!this.active&&!this.previewMode))return;
   const b=this.beat;b.time+=dt;const t=b.time,f=scareFrame(b.room,t);
-  if(f.done||b.room!==this.chapter||reduce){this.resetBeat();return;}
+  if(f.done||b.room!==this.chapter){this.resetBeat();return;}
   this.scareLamp=f.lamp;this.scareTorch=f.torch;
   this.torch.intensity=66*f.torch;this.renderer.toneMappingExposure=this.brightness*(b.room===3?.37+.63*f.lamp:b.room===2?.78+.22*f.lamp:1);
   if(this.warningSign)this.warningSign.visible=b.room===3&&f.sign;
@@ -345,7 +352,7 @@ export class HorrorScene{
     poseMaiHorror(this.maiRig,t,walk,f.turn,f.impulse);
    }
   }
-  if(b.room===5)this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*(Math.PI/2+f.chair*.56);m.position.x=(i===0?-1:1)*(1.85-f.chair*.18);});
+  if(b.room===5)this.chairs.forEach((m,i)=>{const shift=i===0?f.chair:f.secondChair;m.rotation.y=(i===0?-1:1)*(Math.PI/2+shift*.56);m.position.x=(i===0?-1:1)*(1.85-shift*.18);});
  }
  beginCinematic(kind:'liberate'|'leave'|'accept'){if(!this.ready)return;this.finale={kind,t:0};this.setActive(false);this.closeProp();if(this.apparition)this.apparition.visible=false;}
  endCinematic(){if(!this.finale)return;this.finale=null;this.moon.color.set(0x86a9d1);this.moon.intensity=.86;if(this.apparition)this.apparition.visible=false;this.chairs.forEach((m,i)=>m.rotation.y=(i===0?-1:1)*Math.PI/2);}

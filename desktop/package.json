@@ -1,7 +1,7 @@
 {
   "name": "minh-hon",
   "productName": "Minh Hon - Le Cuoi Khong Nguoi",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "main": "main.cjs",
   "private": true
 }

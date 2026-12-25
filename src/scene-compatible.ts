@@ -1,5 +1,6 @@
-import {FrameGovernor,renderRatio,profiles,type FpsCap} from './render-budget.ts';
-import {scareFrame} from './scare-direction.ts';
+import {makeCurtainWave} from './curtain-buffer.ts';
+import {FrameGovernor,renderRatio,profiles,batchStaticMeshes,type BatchStats,type FpsCap} from './render-budget.ts';
+import {scareFrame,EncounterDirector} from './scare-direction.ts';
 import {SliceArt} from './slice-art.ts';
 import {SliceActor} from './slice-actor.ts';
 import * as T from 'three';
@@ -14,7 +15,7 @@ import {FerryStage,type Era} from './history-stage.ts';
 import {HistoricalCast} from './history-actors.ts';
 import {AssetBank} from './assets-compatible.ts';
 import {aim,walkVector,type Block} from './fpv.ts';
-import {smoothstep,easeDoor,curtainOffset,rainY,ripple} from './motion.ts';
+import {smoothstep,easeDoor,rainY,ripple} from './motion.ts';
 import {rooms,doors,wallsFor,roomAt,houseWalk,type Room,type Door} from './house.ts';
 import {chapters} from './story.ts';
 import {evidenceArt} from './evidence-art.ts';
@@ -35,13 +36,13 @@ function paperMap(title:string,body:string,red=false){const style=evidenceArt(ti
  });}
 function shadowMap(){return canvasTexture(128,128,g=>{const a=g.createRadialGradient(64,64,2,64,64,63);a.addColorStop(0,'#000a');a.addColorStop(.55,'#0005');a.addColorStop(1,'#0000');g.fillStyle=a;g.fillRect(0,0,128,128);});}
 type GateVisual={door:Door;pivots:T.Group[];progress:number;curtains:Curtain[]};
-type Curtain={mesh:T.Mesh<T.PlaneGeometry>;base:Float32Array;w:number;h:number;dir:number;x:number;z:number;};
+type Curtain={mesh:T.Mesh<T.PlaneGeometry>;wave:ReturnType<typeof makeCurtainWave>;dir:number;x:number;z:number;};
 type Rain={mesh:T.LineSegments;seeds:{x:number;z:number;y:number;speed:number}[]};
 type Ripple={mesh:T.Mesh<T.RingGeometry,T.MeshBasicMaterial>;phase:number;};
 type Beat={room:number;time:number};
 export class CompatibleScene{
- private renderer:T.WebGLRenderer;private governor=new FrameGovernor();private fpsCap:FpsCap=60;private lastRender=-Infinity;private nextRender=-Infinity;private oldCap=0;private lastShadow=-Infinity;private lastStats=0;private sampleMs=0;private sampleFrames=0;private previewMode=false;private filmPaused=false;private statSink:((s:string)=>void)|null=null;private gpu='WebGL';private resizeObserver:ResizeObserver|null=null;private world=new T.Scene();private camera=new T.PerspectiveCamera(75,1,.06,60);private house=new T.Group();
- private bank=new AssetBank();private sliceArt:SliceArt|null=null;private sliceActor:SliceActor|null=null;private ready=false;private disposed=false;private built=false;private chapter=0;private solved=new Set<number>();private blocks:Block[]=[];private targets:T.Mesh[]=[];
+ private renderer:T.WebGLRenderer;private inputEvents=new AbortController();private environmentTarget:T.WebGLRenderTarget;private governor=new FrameGovernor();private fpsCap:FpsCap=60;private lastRender=-Infinity;private nextRender=-Infinity;private oldCap=0;private lastShadow=-Infinity;private lastStats=0;private sampleMs=0;private sampleFrames=0;private previewMode=false;private filmPaused=false;private pausedFrameDirty=false;private statSink:((s:string)=>void)|null=null;private gpu='WebGL';private resizeObserver:ResizeObserver|null=null;private world=new T.Scene();private camera=new T.PerspectiveCamera(75,1,.06,60);private house=new T.Group();
+ private bank=new AssetBank();private sliceArt:SliceArt|null=null;private sliceActor:SliceActor|null=null;private ready=false;private disposed=false;private built=false;private collectingArchitecture=false;private architectureBatch:BatchStats|null=null;private chapter=0;private solved=new Set<number>();private blocks:Block[]=[];private targets:T.Mesh[]=[];private pickList:T.Mesh[]=[];private pickRoom=-1;private hitBuffer:T.Intersection[]=[];private unlocked=new Set<number>();
  private active=false;private mouseOver=false;private wasLocked=false;private pressed=new Set<string>();private yaw=0;private pitch=0;private last=performance.now();private clock=0;private moving=0;private gait=0;
  private torch:T.SpotLight;private moon:T.DirectionalLight;private ray=new T.Raycaster();private center=new T.Vector2(0,0);
  private sensitivity=.0021;private quality=.85;private reduced=false;private brightness=1.05;private shadowTex=shadowMap();
@@ -50,24 +51,24 @@ export class CompatibleScene{
  private cloth=new T.MeshStandardMaterial({name:'cloth',color:0x502225,roughness:1,side:T.DoubleSide});private linen=new T.MeshStandardMaterial({name:'linen',color:0xb6a58e,roughness:.94});
  private masonry=new T.MeshStandardMaterial({name:'masonry',color:0x6f7060,roughness:.93});private water=new T.MeshPhysicalMaterial({name:'water',color:0x182a2f,metalness:.42,roughness:.15,clearcoat:1,clearcoatRoughness:.08});
  private gates:GateVisual[]=[];private curtains:Curtain[]=[];private rains:Rain[]=[];private ripples:Ripple[]=[];private lamps:{light:T.PointLight;power:number;phase:number;room:number}[]=[];
- private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private pendingBeat:number|null=null;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
+ private filmView:{position:T.Vector3;quaternion:T.Quaternion;torch:boolean;moon:T.Color;intensity:number;fov:number;background:T.Color;fog:T.Color;density:number}|null=null;private filmEra:Era='present';private ferryStage:FerryStage|null=null;private cast:HistoricalCast|null=null;private memorySet=new T.Group();private keyProp:T.Group|null=null;private ghostMaterials:T.Material[]=[];private frame=0;private beat:Beat|null=null;private scareLamp=1;private scareTorch=1;private ghostContact:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>|null=null;private director=new EncounterDirector();private scaresEnabled=true;private apparition:T.Group|null=null;private maiRig:MaiRig|null=null;private warningSign:T.Mesh|null=null;private chairs:T.Group[]=[];private prevRoom:number|null=null;private finale:{kind:'liberate'|'leave'|'accept';t:number}|null=null;
  private host:HTMLElement;private interact:(id:number)=>void;private highlight:(id:number|null)=>void;private pause:()=>void;private enter:(id:number)=>void;
  constructor(host:HTMLElement,interact:(id:number)=>void,highlight:(id:number|null)=>void,pause:()=>void,enter:(id:number)=>void=()=>{}){this.host=host;this.interact=interact;this.highlight=highlight;this.pause=pause;this.enter=enter;
   this.renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.quality));const gl=this.renderer.getContext();try{const dbg=gl.getExtension('WEBGL_debug_renderer_info');if(dbg)this.gpu=String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));}catch{}this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;this.renderer.toneMappingExposure=this.brightness;this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=T.PCFSoftShadowMap;host.append(this.renderer.domElement);this.renderer.domElement.tabIndex=0;
   this.world.background=new T.Color(0x101720);this.world.fog=new T.FogExp2(0x111a21,.024);this.world.add(this.house,new T.HemisphereLight(0x8da4c6,0x594236,.25),this.camera);
-  const pmrem=new T.PMREMGenerator(this.renderer),env=new RoomEnvironment();const rt=pmrem.fromScene(env,.08);this.world.environment=rt.texture;this.world.environmentIntensity=.13;env.dispose();pmrem.dispose();
+  const pmrem=new T.PMREMGenerator(this.renderer),env=new RoomEnvironment();const rt=pmrem.fromScene(env,.08);this.environmentTarget=rt;this.world.environment=rt.texture;this.world.environmentIntensity=.13;env.dispose();pmrem.dispose();
   this.moon=new T.DirectionalLight(0x86a9d1,.86);this.moon.position.set(-10,13,4);this.moon.target.position.set(0,1,-3);this.moon.castShadow=true;this.moon.shadow.mapSize.set(2048,2048);Object.assign(this.moon.shadow.camera,{left:-18,right:18,top:19,bottom:-19,near:.1,far:48});this.moon.shadow.bias=-.0004;this.moon.shadow.normalBias=.02;this.world.add(this.moon,this.moon.target);
   this.torch=new T.SpotLight(0xf3e5ca,66,14,.44,.78,1.8);this.torch.position.set(.16,.025,.12);this.torch.target.position.set(0,-.04,-5);this.camera.add(this.torch,this.torch.target);this.camera.rotation.order='YXZ';
-  const resize=()=>{if(this.disposed)return;const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;this.renderer.setPixelRatio(renderRatio(w,h,devicePixelRatio,this.governor.tier,this.governor.scale));this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();};this.resizeObserver=new ResizeObserver(resize);this.resizeObserver.observe(host);resize();
-  const c=this.renderer.domElement;c.addEventListener('pointerenter',()=>this.mouseOver=true);c.addEventListener('pointerleave',()=>this.mouseOver=false);
-  c.addEventListener('click',()=>{if(!this.active)return;if(document.pointerLockElement!==c){this.capturePointer();return;}const i=this.pick();if(i!==null)this.interact(i);});
-  c.addEventListener('mousemove',e=>{if(!this.active||!this.ready||document.pointerLockElement!==c&&!this.mouseOver)return;const a=aim(this.yaw,this.pitch,e.movementX,e.movementY,this.sensitivity);this.yaw=a.yaw;this.pitch=a.pitch;});
-  document.addEventListener('pointerlockchange',()=>{const own=document.pointerLockElement===c,release=this.wasLocked&&!own;this.wasLocked=own;if(release&&this.active)this.pause();});
-  window.addEventListener('keydown',e=>{if(!this.active||!this.ready)return;const k=e.key.toLowerCase();if(['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright','e','f'].includes(k)){e.preventDefault();this.pressed.add(k);if(k==='e'&&!e.repeat){const i=this.pick();if(i!==null)this.interact(i);}if(k==='f'&&!e.repeat)this.torch.visible=!this.torch.visible;}});
-  window.addEventListener('keyup',e=>this.pressed.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>this.pressed.clear());
+  const resize=()=>{if(this.disposed)return;this.pausedFrameDirty=true;const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;this.renderer.setPixelRatio(renderRatio(w,h,devicePixelRatio,this.governor.tier,this.governor.scale));this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();};this.resizeObserver=new ResizeObserver(resize);this.resizeObserver.observe(host);resize();
+  const c=this.renderer.domElement,events={signal:this.inputEvents.signal};c.addEventListener('pointerenter',()=>this.mouseOver=true,events);c.addEventListener('pointerleave',()=>this.mouseOver=false,events);
+  c.addEventListener('click',()=>{if(!this.active)return;if(document.pointerLockElement!==c){this.capturePointer();return;}const i=this.pick();if(i!==null)this.interact(i);},events);
+  c.addEventListener('mousemove',e=>{if(!this.active||!this.ready||document.pointerLockElement!==c&&!this.mouseOver)return;const a=aim(this.yaw,this.pitch,e.movementX,e.movementY,this.sensitivity);this.yaw=a.yaw;this.pitch=a.pitch;},events);
+  document.addEventListener('pointerlockchange',()=>{const own=document.pointerLockElement===c,release=this.wasLocked&&!own;this.wasLocked=own;if(release&&this.active)this.pause();},events);
+  window.addEventListener('keydown',e=>{if(!this.active||!this.ready)return;const k=e.key.toLowerCase();if(['w','a','s','d','shift','arrowup','arrowdown','arrowleft','arrowright','e','f'].includes(k)){e.preventDefault();this.pressed.add(k);if(k==='e'&&!e.repeat){const i=this.pick();if(i!==null)this.interact(i);}if(k==='f'&&!e.repeat)this.torch.visible=!this.torch.visible;}},events);
+  window.addEventListener('keyup',e=>this.pressed.delete(e.key.toLowerCase()),events);window.addEventListener('blur',()=>this.pressed.clear(),events);
   this.camera.position.set(-2.21,1.65,7.22);this.yaw=-.41;this.camera.rotation.set(0,this.yaw,0);this.loop();
  }
- async init(progress?:(done:number,total:number)=>void){await this.bank.load(progress);
+ async init(progress?:(done:number,total:number)=>void){await this.bank.load(progress);if(this.disposed)throw Error('Khởi tạo 3D đã huỷ');
   this.wood=this.bank.material('old_planks_02',2,2,0x957b65,.78);
   this.facade=this.bank.material('dark_wooden_planks',2,1,0x9b8770,.8);
   this.wall=this.bank.material('worn_mossy_plasterwall',2,1.5,0xe0d4bd,.57);this.dampWall=this.bank.material('worn_mossy_plasterwall',2,1.6,0xc2c2b3,.74);
@@ -93,18 +94,31 @@ export class CompatibleScene{
  setSensitivity(v:number){this.sensitivity=clamp(v,.0008,.004);}
  setQuality(v:number){this.governor.setQuality(v);this.applyProfile();}
  setFpsCap(cap:FpsCap){this.fpsCap=cap;this.nextRender=-Infinity;}
- setFilmPaused(v:boolean){this.filmPaused=v;}
+ setFilmPaused(v:boolean){this.filmPaused=v;this.pausedFrameDirty=true;}
+ private renderPausedFrame(now:number){
+  if(!this.filmPaused||!this.filmView)return false;
+  // Keep clocks frozen and present only on a camera/viewport change (e.g. Next).
+  this.last=now;this.nextRender=this.lastRender=-Infinity;
+  if(this.pausedFrameDirty&&this.ready){this.renderer.shadowMap.needsUpdate=true;this.renderer.render(this.world,this.camera);this.pausedFrameDirty=false;}
+  return true;
+ }
  setStatsSink(fn:(v:string)=>void){this.statSink=fn;}
  private applyProfile(){const p=profiles[this.governor.tier];this.quality=p.maxRatio;this.renderer.setPixelRatio(renderRatio(this.host.clientWidth,this.host.clientHeight,devicePixelRatio,this.governor.tier,this.governor.scale));this.renderer.setSize(this.host.clientWidth,this.host.clientHeight);
+  const shadow=this.moon.shadow;if(shadow.mapSize.x!==p.shadow){shadow.map?.dispose();shadow.map=null;shadow.mapSize.set(p.shadow,p.shadow);}
   this.lastShadow=-Infinity;this.renderer.shadowMap.needsUpdate=true;}
  private stats(now:number,interval:number){if(interval>0&&interval<250){this.sampleMs+=interval;this.sampleFrames++;}if(now-this.lastStats<650)return;const fps=this.sampleFrames?1000*this.sampleFrames/this.sampleMs:0,info=this.renderer.info,can=this.renderer.domElement;
-  this.statSink?.(fps.toFixed(1)+' FPS · '+(fps?1000/fps:0).toFixed(1)+' ms | '+can.width+'×'+can.height+' | Tương thích 3D\nGPU '+this.gpu+'\nDraw '+info.render.calls+' · '+info.render.triangles.toLocaleString('vi')+' tam giác · '+info.memory.textures+' texture\nTexture gốc · không batch · không đổi đường dẫn');this.sampleMs=this.sampleFrames=0;this.lastStats=now;}
+  this.statSink?.(fps.toFixed(1)+' FPS · '+(fps?1000/fps:0).toFixed(1)+' ms | '+can.width+'×'+can.height+' | Tương thích 3D\nGPU '+this.gpu+'\nDraw '+info.render.calls+' · '+info.render.triangles.toLocaleString('vi')+' tam giác · '+info.memory.textures+' texture\nTexture gốc · hình khối kiến trúc '+(this.architectureBatch?.before??0)+' → '+(this.architectureBatch?.after??0));this.sampleMs=this.sampleFrames=0;this.lastStats=now;}
  setFov(v:number){this.camera.fov=clamp(v,65,90);this.camera.updateProjectionMatrix();}
  setBrightness(v:number){this.brightness=clamp(v,.75,1.6);this.renderer.toneMappingExposure=this.brightness;}
- setReducedMotion(v:boolean){this.reduced=v;}
+ setReducedMotion(v:boolean){this.reduced=v;if(v)this.cancelScare();}
+ setScaresEnabled(v:boolean){this.scaresEnabled=v;if(!v)this.cancelScare();}
+ resetScareSession(){this.director.restart();if(this.beat)this.resetBeat();}
+ private cancelScare(){this.director.cancel();if(this.beat)this.resetBeat();}
  setRoom(n:number,_clues:string[],_puzzle:string,solved:number[]=[],preservePosition=false){if(!this.ready)return;this.endCinematic();this.resetBeat();this.chapter=n;this.syncProgress(solved,true);if(!preservePosition){const r=rooms[n];this.camera.position.set(r.spawn[0],1.65,r.spawn[1]);this.yaw=n===0?-.41:n===1?-.24:n===2?Math.PI/2:n===3?-Math.PI/2:n===4?Math.PI/2:n===5?Math.PI:0;this.pitch=0;this.prevRoom=n;}this.camera.rotation.set(this.pitch,this.yaw,0);this.highlight(null);}
  syncProgress(solved:number[],instant=false){this.solved=new Set(solved);if(instant)for(const g of this.gates){g.progress=this.solved.has(g.door.required)?1:0;this.updateGate(g);}}
- scareBeat(room:number){this.pendingBeat=room;}
+ scareBeat(room:number){if(this.ready&&this.scaresEnabled&&!this.reduced&&this.chapter===room&&!this.beat){
+  const p=this.camera.position;this.director.arm(room,p.x,p.z,this.yaw,this.pitch);
+ }}
  // Isolated developer preview: use the existing gameplay beat, but frame its target
  // without activating input, pointer lock, progression or save storage.
  previewStage(room:number){
@@ -119,11 +133,23 @@ export class CompatibleScene{
  previewIsPlaying(){return this.beat!==null;}
 
  setActive(on:boolean){this.active=on;if(!on){this.pressed.clear();this.wasLocked=false;if(document.pointerLockElement===this.renderer.domElement)document.exitPointerLock();}}
- dispose(){this.closeProp();this.setActive(false);this.disposed=true;this.resizeObserver?.disconnect();this.renderer.dispose();this.renderer.domElement.remove();}
- private box(w:number,h:number,d:number,x:number,y:number,z:number,m:T.Material,rounded=false,parent:T.Object3D=this.house){const o=new T.Mesh(rounded?new RoundedBoxGeometry(w,h,d,2,Math.min(.025,w/4,h/4,d/4)):new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+ dispose(){
+  if(this.disposed)return;this.disposed=true;this.ready=false;this.inputEvents.abort();
+  this.closeProp();this.setActive(false);this.resizeObserver?.disconnect();
+  // A single owner sweeps shared GLB and generated scene geometry/materials.
+  this.bank.dispose(this.world);
+  this.world.traverse(o=>{
+   // Reflector.dispose would release its material a second time.
+   if(o instanceof Reflector)o.getRenderTarget().dispose();
+   if(o instanceof T.SpotLight){o.map?.dispose();o.dispose();}
+   else if(o instanceof T.PointLight||o instanceof T.DirectionalLight)o.dispose();
+  });
+  this.world.environment=null;this.environmentTarget.dispose();this.renderer.dispose();this.renderer.domElement.remove();
+ }
+ private box(w:number,h:number,d:number,x:number,y:number,z:number,m:T.Material,rounded=false,parent:T.Object3D=this.house){const o=new T.Mesh(rounded?new RoundedBoxGeometry(w,h,d,2,Math.min(.025,w/4,h/4,d/4)):new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;if(this.collectingArchitecture)o.userData.staticBatch=true;parent.add(o);return o;}
  private shadow(x:number,z:number,w:number,d:number){const s=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({map:this.shadowTex,transparent:true,opacity:.55,depthWrite:false}));s.rotation.x=-Math.PI/2;s.position.set(x,.009,z);this.house.add(s);}
  private model(id:string,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0,collide=false){const p=this.bank.model(id,x,y,z,new T.Vector3(w,h,d),yaw);this.house.add(p);this.artProps?.push(p);if(collide){this.blocks.push({x,z,w:Math.abs(Math.cos(yaw)*w)+Math.abs(Math.sin(yaw)*d),d:Math.abs(Math.sin(yaw)*w)+Math.abs(Math.cos(yaw)*d)});this.shadow(x,z,w*1.45,d*1.45);}return p;}
- private target(room:number,id:number,x:number,y:number,z:number,w:number,h:number,d:number){const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));m.position.set(x,y,z);m.userData={room,id};this.house.add(m);this.targets.push(m);}
+ private target(room:number,id:number,x:number,y:number,z:number,w:number,h:number,d:number){const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));m.position.set(x,y,z);m.userData={room,id};m.visible=false;this.house.add(m);this.targets.push(m);}
  private sheet(room:number,id:number,x:number,y:number,z:number,rot=0,vertical=false,red=false){
   const clue=chapters[room].clues[id];const visual=evidenceArt(clue.name);const tx=paperMap(clue.name,clue.content,red);const mat=new T.MeshStandardMaterial({map:tx,roughness:.92,side:T.DoubleSide});const p=new T.Mesh(new T.PlaneGeometry(visual.w*1.35,visual.h*1.35,4,4),mat);p.rotation.set(vertical?0:-Math.PI/2,vertical?rot:0,vertical?-.06:rot);p.position.set(x,y,z);this.house.add(p);this.target(room,id,x,y+(vertical?0:.055),z,.54,vertical?.57:.25,.52);}
  private lamp(room:number,x:number,y:number,z:number,power=25,color=0xffbc76,model=true){if(model)this.model('vintage_oil_lamp',x,y,z,.22,.48,.23);const l=new T.PointLight(color,power,6.5,2);l.position.set(x,y+.4,z);this.house.add(l);this.lamps.push({light:l,power,phase:rnd(room*7+x)*7,room});return l;}
@@ -162,8 +188,8 @@ export class CompatibleScene{
    for(let i=0;i<3;i++)this.box(2.6,.14,1.0,0,-.07-i*.12,r.maxZ+.3+i*.34,this.wet);
   }else if(!r.outdoor)this.roofing(r);
  }
- private curtain(x:number,y:number,z:number,w:number,h:number,dir:number,parent:T.Object3D=this.house){const geo=new T.PlaneGeometry(w,h,30,18);const base=new Float32Array(geo.attributes.position.array);const mesh=new T.Mesh(geo,this.cloth);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);const c={mesh,base,w,h,dir,x,z};this.curtains.push(c);this.wave(c,0,false);return c;}
- private wave(c:Curtain,t:number,reduced:boolean){const p=c.mesh.geometry.attributes.position;for(let i=0;i<p.count;i++){const x=c.base[i*3],y=c.base[i*3+1],a=curtainOffset(x,y,c.w,c.h,t,c.dir,reduced);p.setXYZ(i,x+a.x,y,a.z);}p.needsUpdate=true;c.mesh.geometry.computeVertexNormals();}
+ private curtain(x:number,y:number,z:number,w:number,h:number,dir:number,parent:T.Object3D=this.house){const geo=new T.PlaneGeometry(w,h,30,18);const wave=makeCurtainWave(geo,w,h,dir);const mesh=new T.Mesh(geo,this.cloth);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);const c={mesh,wave,dir,x,z};this.curtains.push(c);this.wave(c,0,false);return c;}
+ private wave(c:Curtain,t:number,reduced:boolean){c.wave(t,reduced);}
  private gate(d:Door){const width=d.to-d.from,mid=(d.to+d.from)/2;const root=new T.Group();root.position.set(d.axis==='z'?mid:d.line,0,d.axis==='z'?d.line:mid);if(d.axis==='x')root.rotation.y=Math.PI/2;this.house.add(root);const v:GateVisual={door:d,progress:0,pivots:[],curtains:[]};
   for(const side of [-1,1]){this.box(.14,2.88,.23,side*(width/2+.055),1.44,0,this.wood,true,root);}
   this.box(width+.25,.2,.24,0,2.88,0,this.wood,true,root);
@@ -271,9 +297,12 @@ export class CompatibleScene{
   const deskWarm=new T.PointLight(0xffcb80,48,6,2);deskWarm.position.set(7.80,2.22,-1.3);this.memorySet.add(deskWarm);
   this.keyProp=this.bank.model('stitch_historical_key',-2.96,1.208,4.48,new T.Vector3(.14,.023,.058),.25);this.keyProp.visible=false;this.house.add(this.keyProp);
  }
- private build(){if(this.built)return;this.built=true;this.box(70,.15,70,0,-.23,-4,this.soil);for(const r of rooms)this.architecture(r);for(const d of doors)this.gate(d);this.dressing();this.extraEvidence();for(const [i,p] of [[-7.2,9.8],[-5,12],[7.9,9.2],[11.5,-4.3],[-7.7,-13.1],[2,-17.3],[-4.8,-17.2],[-5.8,-10.7],[-6.3,-14.1],[5.8,-15.5],[-10,9],[-5.65,4.8],[-5.9,6.6]].entries())this.palm(p[0],p[1],4.7+rnd(i+1)*2.4);this.apparition=this.ghost();}
- beginFilm(){if(!this.ready)return;this.filmPaused=false;this.endCinematic();this.resetBeat();this.setActive(false);this.closeProp();const fog=this.world.fog as T.FogExp2;this.filmView={position:this.camera.position.clone(),quaternion:this.camera.quaternion.clone(),torch:this.torch.visible,moon:this.moon.color.clone(),intensity:this.moon.intensity,fov:this.camera.fov,background:(this.world.background as T.Color).clone(),fog:fog.color.clone(),density:fog.density};this.torch.visible=false;this.pendingBeat=null;this.beat=null;}
+ // Scope enrollment strictly to fixed room architecture, before movable gates, models and evidence.
+ private buildArchitecture(){this.collectingArchitecture=true;try{for(const r of rooms)this.architecture(r);}finally{this.collectingArchitecture=false;}this.architectureBatch=batchStaticMeshes(this.house);}
+ private build(){if(this.built)return;this.built=true;this.box(70,.15,70,0,-.23,-4,this.soil);this.buildArchitecture();for(const d of doors)this.gate(d);this.dressing();this.extraEvidence();for(const [i,p] of [[-7.2,9.8],[-5,12],[7.9,9.2],[11.5,-4.3],[-7.7,-13.1],[2,-17.3],[-4.8,-17.2],[-5.8,-10.7],[-6.3,-14.1],[5.8,-15.5],[-10,9],[-5.65,4.8],[-5.9,6.6]].entries())this.palm(p[0],p[1],4.7+rnd(i+1)*2.4);this.apparition=this.ghost();}
+ beginFilm(){if(!this.ready)return;this.filmPaused=false;this.endCinematic();this.resetBeat();this.setActive(false);this.closeProp();const fog=this.world.fog as T.FogExp2;this.filmView={position:this.camera.position.clone(),quaternion:this.camera.quaternion.clone(),torch:this.torch.visible,moon:this.moon.color.clone(),intensity:this.moon.intensity,fov:this.camera.fov,background:(this.world.background as T.Color).clone(),fog:fog.color.clone(),density:fog.density};this.torch.visible=false;}
  filmShot(shot:Shot,progress:number,reduce=false){
+  this.pausedFrameDirty=true;
   if(!this.filmView)return;const p=reduce?0:shot.scare?smoothstep(Math.max(0,(progress-.48)/.38)):smoothstep(progress);const era=shot.era||'present';const ferry=era==='ferry1968'||era==='ferryPresent',memory=era==='memory';this.filmEra=era;this.house.visible=!ferry;this.memorySet.visible=memory;this.ferryStage?.set(era,this.governor.tier===2?1.5:.85,this.clock,progress,shot.depart,reduce);this.cast?.stage(shot.actors,progress*shot.seconds,progress,reduce);
   this.camera.position.fromArray(shot.from).lerp(new T.Vector3(...shot.to),p);this.camera.lookAt(...shot.look);const fov=shot.fov||this.filmView.fov;if(this.camera.fov!==fov){this.camera.fov=fov;this.camera.updateProjectionMatrix();}
   const fog=this.world.fog as T.FogExp2,bg=this.world.background as T.Color;
@@ -293,22 +322,24 @@ export class CompatibleScene{
   this.chairs.forEach((c,i)=>{c.rotation.y=(i===0?-1:1)*Math.PI/2;c.position.x=(i===0?-1:1)*1.85;});
   if(this.apparition)this.apparition.visible=false;if(this.maiRig)this.maiRig.root.rotation.set(0,0,0);for(const m of this.ghostMaterials){m.transparent=false;m.opacity=1;m.depthWrite=true;}this.filmView=null;
  }
- private pick(){this.camera.updateMatrixWorld();this.ray.setFromCamera(this.center,this.camera);this.ray.far=2.75;const hits=this.ray.intersectObjects(this.targets.filter(t=>t.userData.room===this.chapter),false);return hits[0]?Number(hits[0].object.userData.id):null;}
+ private pick(){this.camera.updateMatrixWorld();this.ray.setFromCamera(this.center,this.camera);this.ray.far=2.75;if(this.pickRoom!==this.chapter){this.pickList=this.targets.filter(t=>t.userData.room===this.chapter);this.pickRoom=this.chapter;}this.hitBuffer.length=0;this.ray.intersectObjects(this.pickList,false,this.hitBuffer);return this.hitBuffer[0]?Number(this.hitBuffer[0].object.userData.id):null;}
  private weatherFrame(reduced:boolean){for(const r of this.rains){r.mesh.visible=!reduced&&this.filmEra==='present';if(reduced||this.filmEra!=='present')continue;const p=r.mesh.geometry.attributes.position;for(let i=0;i<r.seeds.length;i++){const s=r.seeds[i],y=rainY(s.y,s.speed,this.clock);p.setXYZ(i*2,s.x,y,s.z);p.setXYZ(i*2+1,s.x-.025,y+.19,s.z+.025);}p.needsUpdate=true;}for(const r of this.ripples){const f=ripple((this.clock+r.phase)%2.7,2.7,reduced);r.mesh.material.opacity=f.opacity;r.mesh.scale.setScalar(f.scale);}}
  private resetBeat(){
-  this.beat=null;this.pendingBeat=null;this.scareLamp=1;this.scareTorch=1;
+  this.beat=null;this.director.cancel();this.scareLamp=1;this.scareTorch=1;
   this.torch.intensity=66;this.renderer.toneMappingExposure=this.brightness;this.sliceActor?.hide();if(this.apparition)this.apparition.visible=false;if(this.ghostContact)this.ghostContact.visible=false;
   if(this.warningSign)this.warningSign.visible=false;
   if(this.maiRig){this.maiRig.root.rotation.set(0,0,0);poseMai(this.maiRig,0,0,0,true);}
   this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*Math.PI/2;m.position.x=(i===0?-1:1)*1.85;});
  }
  private animateBeat(dt:number,reduce:boolean){
-  if(this.active&&this.pendingBeat!==null&&this.pendingBeat===this.chapter){
-   const room=this.pendingBeat;this.resetBeat();this.beat={room,time:0};
+  if(reduce||!this.scaresEnabled){this.cancelScare();return;}
+  if(this.active&&this.director.armed&&!this.beat){
+   const p=this.camera.position,room=this.director.advance(roomAt(p.x,p.z),p.x,p.z,this.yaw,dt,this.pitch);
+   if(room!==null&&room===this.chapter)this.beat={room,time:0};
   }
   if(!this.beat||(!this.active&&!this.previewMode))return;
   const b=this.beat;b.time+=dt;const t=b.time,f=scareFrame(b.room,t);
-  if(f.done||b.room!==this.chapter||reduce){this.resetBeat();return;}
+  if(f.done||b.room!==this.chapter){this.resetBeat();return;}
   this.scareLamp=f.lamp;this.scareTorch=f.torch;
   this.torch.intensity=66*f.torch;this.renderer.toneMappingExposure=this.brightness*(b.room===3?.37+.63*f.lamp:b.room===2?.78+.22*f.lamp:1);
   if(this.warningSign)this.warningSign.visible=b.room===3&&f.sign;
@@ -324,7 +355,7 @@ export class CompatibleScene{
     poseMaiHorror(this.maiRig,t,walk,f.turn,f.impulse);
    }
   }
-  if(b.room===5)this.chairs.forEach((m,i)=>{m.rotation.y=(i===0?-1:1)*(Math.PI/2+f.chair*.56);m.position.x=(i===0?-1:1)*(1.85-f.chair*.18);});
+  if(b.room===5)this.chairs.forEach((m,i)=>{const shift=i===0?f.chair:f.secondChair;m.rotation.y=(i===0?-1:1)*(Math.PI/2+shift*.56);m.position.x=(i===0?-1:1)*(1.85-shift*.18);});
  }
  beginCinematic(kind:'liberate'|'leave'|'accept'){if(!this.ready)return;this.finale={kind,t:0};this.setActive(false);this.closeProp();if(this.apparition)this.apparition.visible=false;}
  endCinematic(){if(!this.finale)return;this.finale=null;this.moon.color.set(0x86a9d1);this.moon.intensity=.86;if(this.apparition)this.apparition.visible=false;this.chairs.forEach((m,i)=>m.rotation.y=(i===0?-1:1)*Math.PI/2);}
@@ -334,17 +365,18 @@ export class CompatibleScene{
   else{this.moon.color.set(0x6c4858);this.moon.intensity=.64-m*.40;if(this.apparition){this.apparition.visible=true;this.apparition.position.set(.91,0,-5.1);this.apparition.rotation.y=Math.PI;}this.chairs.forEach((c,i)=>c.rotation.y=(i===0?-1:1)*(Math.PI/2+m*.4));}poseMai(this.maiRig,f.t,f.kind==='liberate'?.75:0,.35,reduce);
  }
  private loop=()=>{if(this.disposed)return;requestAnimationFrame(this.loop);const now=performance.now();
-  if(document.hidden||this.host.closest('.game')?.classList.contains('title-screen')){this.last=now;this.nextRender=this.lastRender=-Infinity;return;}
-  const full=this.active||!!this.filmView||!!this.beat||!!this.finale||this.previewMode,cap=this.filmPaused?6:full?this.fpsCap:this.propViewer?10:15;
+  if(document.hidden||this.host.closest('.game')?.classList.contains('title-screen')){this.last=now;this.nextRender=this.lastRender=-Infinity;this.pausedFrameDirty=true;return;}
+  if(this.renderPausedFrame(now))return;
+  const full=this.active||!!this.filmView||!!this.finale||this.previewMode,cap=full?this.fpsCap:this.propViewer?10:15;
   if(cap!==this.oldCap){this.oldCap=cap;this.nextRender=-Infinity;}const period=1000/cap;
   if(now<this.nextRender-1)return;this.nextRender=Number.isFinite(this.nextRender)&&now-this.nextRender<period?this.nextRender+period:now+period;
   const interval=Number.isFinite(this.lastRender)?now-this.lastRender:period;this.lastRender=now;
   const dt=Math.min(Math.max(0,(now-this.last)/1000),.04);this.last=now;this.clock+=dt;
   if(full&&!this.filmPaused&&this.ready&&this.governor.sample(interval,Math.min(60,this.fpsCap) as FpsCap))this.applyProfile();
  const reduce=this.reduced||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const unlocked=new Set<number>();this.gates.forEach((g,i)=>{g.progress=easeDoor(g.progress,this.solved.has(g.door.required),dt,reduce);this.updateGate(g);if(g.progress>.85)unlocked.add(i);});
+  const unlocked=this.unlocked;unlocked.clear();this.gates.forEach((g,i)=>{const next=easeDoor(g.progress,this.solved.has(g.door.required),dt,reduce);if(next!==g.progress){g.progress=next;this.updateGate(g);}if(g.progress>.85)unlocked.add(i);});
   if(this.active&&this.ready){const speed=dt*(this.pressed.has('shift')?3.08:1.97);const z=(this.pressed.has('w')||this.pressed.has('arrowup')?1:0)-(this.pressed.has('s')||this.pressed.has('arrowdown')?1:0),x=(this.pressed.has('d')||this.pressed.has('arrowright')?1:0)-(this.pressed.has('a')||this.pressed.has('arrowleft')?1:0),{dx,dz}=walkVector(this.yaw,x,z,speed),p=this.camera.position;let moved=false;
-   if(houseWalk(p.x+dx,p.z,this.blocks,unlocked)){p.x+=dx;moved||=Math.abs(dx)>0;}if(houseWalk(p.x,p.z+dz,this.blocks,unlocked)){p.z+=dz;moved||=Math.abs(dz)>0;}
+   if(dx!==0&&houseWalk(p.x+dx,p.z,this.blocks,unlocked)){p.x+=dx;moved||=Math.abs(dx)>0;}if(dz!==0&&houseWalk(p.x,p.z+dz,this.blocks,unlocked)){p.z+=dz;moved||=Math.abs(dz)>0;}
    this.moving=T.MathUtils.lerp(this.moving,moved&&!reduce?1:0,Math.min(dt*8,1));this.gait+=dt*8.2*this.moving;p.y=1.65+Math.sin(this.gait)*.018*this.moving;
    this.camera.rotation.set(this.pitch,this.yaw,0);const id=roomAt(p.x,p.z);if(id!==null&&id!==this.prevRoom){this.prevRoom=id;if(id===this.chapter+1&&this.solved.has(this.chapter))this.enter(id);}this.highlight(this.pick());
   }

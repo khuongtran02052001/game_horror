@@ -35,7 +35,7 @@ async function open(){
  });
  session.defaultSession.setPermissionRequestHandler((wc,p,cb,d)=>cb(wc===win?.webContents&&['pointerLock','fullscreen'].includes(p)&&allowedURL(d.requestingUrl||wc.getURL())));
  session.defaultSession.setPermissionCheckHandler((wc,p,requestingOrigin)=>wc===win?.webContents&&['pointerLock','fullscreen'].includes(p)&&allowedURL(requestingOrigin));
- win=new BrowserWindow({title:'Minh Hôn - Lễ Cưới Không Người · v0.7.3',width:1280,height:800,minWidth:960,minHeight:600,backgroundColor:'#090609',autoHideMenuBar:true,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:true}});
+ win=new BrowserWindow({title:'Minh Hôn - Lễ Cưới Không Người · v0.7.4',width:1280,height:800,minWidth:960,minHeight:600,backgroundColor:'#090609',autoHideMenuBar:true,show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true,backgroundThrottling:true}});
  win.webContents.setWindowOpenHandler(({url})=>{if(refs.has(url))void shell.openExternal(url);return {action:'deny'};});
  
  win.webContents.on('console-message',(_event,details,legacyMessage)=>{const message=typeof details==='object'?details.message:legacyMessage;if(typeof message==='string'&&(message.includes('MH3D')||message.includes('WebGLRenderer')||message.includes('GLTFLoader')))report(message);});
